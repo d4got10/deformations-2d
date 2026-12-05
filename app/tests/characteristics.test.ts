@@ -134,15 +134,42 @@ describe('Метод характеристик с выделением удар
     expect(r.tEnd).toBeLessThan(0.92);
     expect(r.frames.length).toBeLessThan(601);
   });
-  it('не продолжает физический фронт по ветви с отрицательной диссипацией', () => {
-    const r = solveHybrid({ material:normalize(MATERIAL_1), F0:[-0.00005,0,0.001], pulses:[{start:0,duration:0.08,d:0.002}], tEnd:0.92, length:1.15, frames:601, cellsPerL:400, smoothMethod:'characteristics' });
-    expect(r.failure?.kind).toBe('front');
-    expect(r.failure?.reason).toContain('диссипации');
-    expect(r.failure!.fronts.length).toBeGreaterThan(0);
+  it('регрессия из выгруженного случая: три нормальных удара материала 1, составная волна при разгрузке', () => {
+    // Исходные параметры отчёта (2026-12-05): ранее остановка при t=0.0837923463536585.
+    const m = normalize(MATERIAL_1);
+    const F0: Vec3 = [-0.00005,0,0.001];
+    const prob: HybridProblem = {
+      material:m,F0,pulses:[0,0.25,0.5].map(start=>({start,duration:0.08,d:0.002})),
+      tEnd:0.92,length:1.25*0.92,frames:601,cellsPerL:400,maxCells:2400,
+      fanStep:0.00025,untilQuiet:false,smoothMethod:'characteristics',
+    };
+    const r = solveHybrid(prob);
+    expect(r.tEnd).toBeCloseTo(prob.tEnd,12);
+    expect(r.failure).toBeUndefined();
+    expect(r.warnings).toEqual([]);
     expect(r.untracked).toBe(0);
-    expect(r.frames.at(-1)!.t).toBe(r.tEnd);
-    expect(r.tEnd).toBeLessThan(0.1826);
-    expect(r.log.at(-1)?.type).toBe('failed');
-    expect(r.log.at(-1)?.incoming?.[0].L).toBeDefined();
-  });
+    expect(r.events).toBeLessThan(100);
+    expect(r.frames.length).toBe(prob.frames);
+    expect(r.frames.every(f=>f.W.every(Number.isFinite))).toBe(true);
+    expect(r.log.some(e=>e.type==='collision'&&e.t>0.18&&e.t<0.19)).toBe(true);
+    expect(r.log.some(e=>e.type==='boundary'&&e.t===0.08&&e.waves?.some(w=>w.kind==='shock'&&w.sonic===-1))).toBe(true);
+    // Все физические скачки выше прежнего порога, без его огрубления.
+    expect(r.log.flatMap(e=>e.waves??[]).filter(w=>w.kind==='shock'&&w.strength>=1e-9).every(w=>w.tracked)).toBe(true);
+    expect(r.segments.every(seg=>seg.kind==='shock')).toBe(true);
+    expect(Math.abs(r.kinematicError)).toBeLessThan(1e-9);
+    expect(Math.abs(r.shearKinematicError)).toBeLessThan(1e-9);
+    expect(Math.abs(r.work-r.energyGain-r.shockDissipation)/Math.abs(r.work)).toBeLessThan(0.001);
+    expect(r.frontChecks!.fits).toBeGreaterThan(1000);
+    expect(r.frontChecks!.sonicFits).toBeGreaterThan(0);
+    expect(r.frontChecks!.maxRHResidual).toBeLessThan(1e-11);
+    expect(r.frontChecks!.maxSonicResidual).toBeLessThan(2e-8);
+    expect(r.frontChecks!.minDissipationMargin).toBeGreaterThanOrEqual(0);
+    // На диаграмме должны отображаться именно согласованные следы, а не средние ячеек.
+    const frame = r.frames.find(f=>f.t>0.1&&f.fronts.some(w=>w.sonic===-1))!;
+    const f = frame.fronts.find(w=>w.sonic===-1)!;
+    const a = hybridStateAt(frame,F0,f.x,false), b = hybridStateAt(frame,F0,f.x,true);
+    const t1=traction(m,[a.F[0],0,a.F[1]]),t2=traction(m,[b.F[0],0,b.F[1]]);
+    expect(Math.hypot(b.v[0]-a.v[0]+f.G*(b.F[0]-a.F[0]),b.v[1]-a.v[1]+f.G*(b.F[1]-a.F[1]))).toBeLessThan(1e-9);
+    expect(Math.hypot(t2[0]-t1[0]-f.G**2*(b.F[0]-a.F[0]),t2[2]-t1[2]-f.G**2*(b.F[1]-a.F[1]))).toBeLessThan(1e-9);
+  },30000);
 });

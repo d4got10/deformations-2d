@@ -908,6 +908,11 @@ function renderStatus() {
     if (char) {
       if (hy.failure) add('err', `НЕПОЛНЫЙ РАСЧЁТ: сохранён интервал 0 ≤ t ≤ ${hy.tEnd.toPrecision(8)}. После сбоя решение не вычислялось. Скачайте случай для анализа.`);
       add('info', `${hy.initialAnalyticUntil ? `Автомодельный профиль до t = ${fmt(hy.initialAnalyticUntil, 4)}` : 'Допустимый прямой автомодельный профиль не получен, расчёт на сетке с начала'}; характеристических граней: ${hy.characteristicFaces ?? 0}, запасной консервативный поток: ${hy.fallbackFaces ?? 0}. Простые волны не отслеживаются как разрывы. Скачков ниже численного порога: ${hy.untracked}. Горизонт: t = ${fmt(hy.tEnd, 4)}.`);
+      if (hy.frontChecks?.fits) {
+        const c = hy.frontChecks;
+        add('info', `Проверки условий на фронтах: ${c.fits}; с касанием веера: ${c.sonicFits}. Макс. невязка Ранкина–Гюгонио: ${c.maxRHResidual.toExponential(2)}.` +
+          (c.sonicFits ? ` Макс. |G − λ|/c1: ${c.maxSonicResidual.toExponential(2)}.` : ''));
+      }
       const rel = Math.abs(numDiss) / Math.max(Math.abs(hy.work), Math.abs(hy.energyGain), 1e-30);
       add(rel > 0.05 ? 'warn' : 'info', `Относительный остаток энергетического баланса ${(100*rel).toFixed(2)} %. Он включает численную диссипацию и погрешность расчёта. Для научной интерпретации проверяйте сходимость.`);
       if (!hy.failure && st.pulses.some(p => p.start + p.duration > hy.tEnd + 1e-12)) add('warn', 'Некоторые импульсы выходят за горизонт расчёта. Увеличьте T · c1/L, чтобы увидеть всю серию.');

@@ -23,8 +23,11 @@
  *    (задача о распаде разрыва и краевая задача §2.3 из fronts.ts); ударные волны решения становятся
  *    новыми выделенными фронтами, простые волны уходят на сетку. Узкая область между только что
  *    родившимися (или сходящимися) фронтами, пока она уже h/2, хранится двумя крайними состояниями.
- *  • Ударная волна, ослабевшая ниже порога или переставшая быть допустимой (её «съел» веер),
- *    перестаёт выделяться — дальше её ведёт сетка.
+ *  • В характеристическом режиме данные на ударном фронте берутся с приходящих характеристик,
+ *    с реконструкцией от предыдущего состояния на фронте. В точке касания с веером вместо
+ *    одной входящей характеристики своего семейства используется G = λ_m (звуковое условие).
+ *    Неразрешённый фронт не удаляется: расчёт останавливается. Старый гибрид допускает
+ *    передачу фронта сетке.
  */
 import type { Material } from './material.ts';
 import { type Vec3, energy1d } from './material1d.ts';
@@ -68,7 +71,7 @@ export interface HybridFrame {
   /** (p − p0, s − s0, v1, v3) в узлах: [4·k + j]. */
   W: Float32Array;
   /** Выделенные фронты в этот момент. */
-  fronts: { x: number; G: number; fam: Fam; kind: 'shock' | 'simple' }[];
+  fronts: { x: number; G: number; fam: Fam; kind: 'shock' | 'simple'; sonic?: -1 | 1 }[];
 }
 
 export interface HybridResult {
@@ -103,6 +106,8 @@ export interface HybridResult {
   fallbackFaces?: number;
   /** До какого момента применялся допустимый автомодельный профиль, без сеточного размазывания. */
   initialAnalyticUntil?: number;
+  /** Диагностика только принятых шагов характеристического сопровождения фронтов. */
+  frontChecks?: { fits: number; sonicFits: number; maxRHResidual: number; maxSonicResidual: number; minDissipationMargin: number };
 }
 
 /** Волна, родившаяся в точной задаче. */
@@ -117,6 +122,8 @@ export interface HybridWave {
   strength: number;
   /** Ведётся ли дальше как выделенный разрыв (иначе — на сетке). */
   tracked: boolean;
+  /** Сторона веера, касающегося фронта (−1 слева, +1 справа). */
+  sonic?: -1 | 1;
   L: State;
   R: State;
 }
@@ -166,6 +173,8 @@ interface HFront {
   kind: 'shock' | 'simple';
   /** Момент рождения (от него считается, насколько разошёлся бы тонкий веер). */
   born: number;
+  /** Сторона непрерывного веера, касающегося ударной волны: G = λ_m(w). */
+  sonic?: -1 | 1;
   segX: number;
   segT: number;
   segG: number;
@@ -210,6 +219,7 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
   let initialExact: ImpactSolution | null = null;
   let initialAnalyticUntil = 0;
   let fallbackFaces = 0;
+  const frontChecks = { fits: 0, sonicFits: 0, maxRHResidual: 0, maxSonicResidual: 0, minDissipationMargin: Infinity };
   const c = { m: mat, continuousFans: characteristic };
   const N = Math.max(8, Math.min(Math.round((prob.cellsPerL ?? 400) * L), prob.maxCells ?? Infinity));
   const h = L / N;
@@ -567,17 +577,28 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
       return spread <= 0 || spread * (tEnd - t) <= numWidth(tEnd - t) || adj || withShock;
     });
     const nf: HFront[] = [];
+    const sonicByWave = new Map<number, -1 | 1>();
     const gaps: [V4, V4][] = [];
     let gl = fromState(left);
     waves.forEach((w, k) => {
       if (!track[k]) return;
       const m = mOf(w.fam, Math.sign(w.G));
       gaps.push([gl, w.L]);
-      nf.push({ x, G: w.G, fam: w.fam, m, wm: w.L, wp: w.R, kind: w.kind, born: t, segX: x, segT: t, segG: w.G, px: x, pt: t });
+      // У составной волны один край веера касается ударного фронта.
+      // У собственного семейства на этой стороне нет отдельной входящей
+      // характеристики: вместо неё ставим условие касания G = λ_m.
+      const touching = (j: number, q: V4) => {
+        const a = waves[j];
+        return a?.kind === 'simple' && a.fam === w.fam && Math.sign(a.G) === Math.sign(w.G)
+          && Math.abs(sigma(eig(q),m)-w.G) <= 2e-6*Math.abs(w.G);
+      };
+      const sonic = characteristic && w.kind === 'shock' ? touching(k-1,w.L) ? -1 : touching(k+1,w.R) ? 1 : undefined : undefined;
+      if (sonic) sonicByWave.set(k, sonic);
+      nf.push({ x, G: w.G, fam: w.fam, m, wm: w.L, wp: w.R, kind: w.kind, born: t, sonic, segX: x, segT: t, segG: w.G, px: x, pt: t });
       gl = w.R;
     });
     gaps.push([gl, prev]);
-    const out: HybridWave[] = waves.map((w, k) => ({ fam: w.fam, dir: Math.sign(w.G), kind: w.kind, G: w.G, strength: str(w), tracked: track[k], L: toState(w.L), R: toState(w.R) }));
+    const out: HybridWave[] = waves.map((w, k) => ({ fam: w.fam, dir: Math.sign(w.G), kind: w.kind, G: w.G, strength: str(w), tracked: track[k], sonic: sonicByWave.get(k), L: toState(w.L), R: toState(w.R) }));
     return { nf, gaps, waves: out };
   };
   const passive = (wl: V4, wr: V4): Region => ({ passive: true, wl: [...wl], wr: [...wr], Q: [0, 0, 0, 0], n: 0, xs: new Float64Array(0), U: new Float64Array(0) });
@@ -738,17 +759,34 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
    * По данным wL (слева) и wR (справа) найти G и состояния w₋, w₊: [f] = G[w], а слева/справа
    * меняются только амплитуды уходящих от фронта характеристических волн.
    */
+  /** Условие (2.45) с допуском только на численную точность энергии и напряжений. */
+  const dissipation = (wm: V4, wp: V4, G: number) => {
+    const TL = [0, 0], TR = [0, 0];
+    Tq(wm[0], wm[1], TL, 0);
+    Tq(wp[0], wp[1], TR, 0);
+    const w = 0.5 * ((TL[0]+TR[0])*(wp[0]-wm[0]) + (TL[1]+TR[1])*(wp[1]-wm[1]));
+    const D = G*(energy1d(mat,[wp[0],0,wp[1]])-energy1d(mat,[wm[0],0,wm[1]])-w);
+    return { D, tolerance: 1e-7*Math.abs(G*w)+1e-20 };
+  };
   let frontReason = '';
   let extinct = false;
   const solveFront = (f: HFront, wL: V4, wR: V4): boolean => {
-    frontReason = 'Ньютон не сошёлся на условиях Ранкина–Гюгонио';
+    frontReason = f.sonic ? 'Ньютон не сошёлся на условиях Ранкина–Гюгонио и касания веера' : 'Ньютон не сошёлся на условиях Ранкина–Гюгонио';
     extinct = false;
     const eL = eig(wL);
     const eR = eig(wR);
     const dirs: { side: -1 | 1; e: V4 }[] = [];
     for (let j = 0; j < 4; j++) if (j < f.m) dirs.push({ side: -1, e: waveDir(eL, j) });
     for (let j = 0; j < 4; j++) if (j > f.m) dirs.push({ side: 1, e: waveDir(eR, j) });
-    const z = [0, 0, 0, f.G];
+    if (f.sonic) dirs.push({ side: f.sonic, e: waveDir(f.sonic < 0 ? eL : eR, f.m) });
+    const ig = dirs.length;
+    const z = [...dirs.map(() => 0), f.G];
+    if (f.sonic) {
+      const d = dirs[ig-1];
+      const q = f.sonic < 0 ? f.wm : f.wp;
+      const a = f.sonic < 0 ? wL : wR;
+      z[ig-1] = d.e.reduce((v,e,k) => v + e*(q[k]-a[k]),0) / d.e.reduce((v,e)=>v+e*e,0);
+    }
     const states = () => {
       const wm = [...wL] as V4;
       const wp = [...wR] as V4;
@@ -763,12 +801,14 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
       const { wm, wp } = states();
       const fm = exactFlux(wm);
       const fp = exactFlux(wp);
-      const G = z[3];
+      const G = z[ig];
       const R = [0, 1, 2, 3].map((k) => fp[k] - fm[k] - G * (wp[k] - wm[k]));
       const scale = Math.hypot(fp[0] - fm[0], fp[1] - fm[1], fp[2] - fm[2], fp[3] - fm[3]);
       // предел точности — округление в напряжениях (~1e-16 от их величины)
       const floor = 1e-14 * (Math.abs(fm[2]) + Math.abs(fm[3]) + Math.abs(fp[2]) + Math.abs(fp[3]));
-      if (Math.hypot(...R) <= 1e-12 * scale + floor) {
+      const qs = f.sonic === -1 ? wm : wp;
+      const sonicResidual = f.sonic ? sigma(eig(qs),f.m)-G : 0;
+      if (Math.hypot(...R) <= 1e-12 * scale + floor && Math.abs(sonicResidual) <= 2e-8*Math.abs(G)) {
         ok = true;
         break;
       }
@@ -781,19 +821,30 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
         const Df = [-d.e[2], -d.e[3], -(A[0] * d.e[0] + A[1] * d.e[1]), -(A[1] * d.e[0] + A[2] * d.e[1])];
         for (let k = 0; k < 4; k++) J[k][j] = d.side < 0 ? -Df[k] + G * d.e[k] : Df[k] - G * d.e[k];
       });
-      for (let k = 0; k < 4; k++) J[k][3] = -(wp[k] - wm[k]);
+      for (let k = 0; k < 4; k++) J[k][ig] = -(wp[k] - wm[k]);
+      if (f.sonic) {
+        const h = 1e-5*Math.max(Math.hypot(qs[0],qs[1]),1e-4);
+        const row = dirs.map(d => {
+          if (d.side !== f.sonic) return 0;
+          const a = qs.map((v,k)=>v+h*d.e[k]) as V4;
+          const b = qs.map((v,k)=>v-h*d.e[k]) as V4;
+          return (sigma(eig(a),f.m)-sigma(eig(b),f.m))/(2*h);
+        });
+        J.push([...row,-1]);
+        R.push(sonicResidual);
+      }
       const dz = solveLinear(J, R.map((v) => -v));
       if (!dz) return false;
-      for (let k = 0; k < 4; k++) z[k] += dz[k];
+      for (let k = 0; k < z.length; k++) z[k] += dz[k];
     }
-    if (!ok || !Number.isFinite(z[3])) return false;
+    if (!ok || !Number.isFinite(z[ig])) return false;
     const { wm, wp } = states();
     // Ударная волна рождается допустимой (из точной задачи о распаде разрыва) и меняется непрерывно;
     // при невыпуклости (материал 1 около p = 0) простое условие Лакса σ(w₋) ≥ G ≥ σ(w₊) к ней
     // неприменимо, поэтому её перестаём вести, только если она ослабла до порога или решение
     // «перескочило» на другую ветвь (скорость резко изменилась). Тонкий веер ведём, пока он к концу
     // расчёта остаётся уже половины ячейки; иначе его ведёт сетка.
-    const G = z[3];
+    const G = z[ig];
     if (Math.sign(G) !== (f.m >= 2 ? 1 : -1) || Math.abs(G - f.G) > 0.02 * Math.abs(f.G)) {
       frontReason = 'Скорость фронта изменилась более допуска продолжения ветви или сменила знак';
       return false;
@@ -806,11 +857,8 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
       return false;
     }
     if (characteristic && f.kind === 'shock') {
-      const TL = [0, 0], TR = [0, 0];
-      Tq(wm[0], wm[1], TL, 0); Tq(wp[0], wp[1], TR, 0);
-      const w = 0.5*((TL[0]+TR[0])*(wp[0]-wm[0]) + (TL[1]+TR[1])*(wp[1]-wm[1]));
-      const D = G*(energy1d(mat,[wp[0],0,wp[1]])-energy1d(mat,[wm[0],0,wm[1]])-w);
-      if (D < -1e-7*Math.abs(G*w)-1e-20) {
+      const { D, tolerance } = dissipation(wm, wp, G);
+      if (D < -tolerance) {
         frontReason = `Нарушено условие диссипации (2.45): D = ${D.toExponential(6)}`;
         return false;
       }
@@ -846,19 +894,19 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
       const a = leftWall(i);
       const b = rightWall(i);
       if (r.passive) {
-        push(a, r.wl);
-        push(b, r.wr);
+        push(a, characteristic && i > 0 ? fronts[i-1].wp : r.wl);
+        push(b, characteristic && i < fronts.length ? fronts[i].wm : r.wr);
         return;
       }
       ensure(r.n);
       slopesOf(r, scratchS);
       const c0 = 0.5 * (r.xs[0] + r.xs[1]);
-      push(a, [0, 1, 2, 3].map((k) => r.U[k] + scratchS[k] * (a - c0)));
+      push(a, characteristic && i > 0 ? fronts[i-1].wp : [0, 1, 2, 3].map((k) => r.U[k] + scratchS[k] * (a - c0)));
       for (let j = 0; j < r.n; j++) push(0.5 * (r.xs[j] + r.xs[j + 1]), r.U, 4 * j);
       const cn = 0.5 * (r.xs[r.n - 1] + r.xs[r.n]);
-      push(b, [0, 1, 2, 3].map((k) => r.U[4 * (r.n - 1) + k] + scratchS[4 * (r.n - 1) + k] * (b - cn)));
+      push(b, characteristic && i < fronts.length ? fronts[i].wm : [0, 1, 2, 3].map((k) => r.U[4 * (r.n - 1) + k] + scratchS[4 * (r.n - 1) + k] * (b - cn)));
     });
-    frames.push({ t, ub, ub3, xs: Float64Array.from(xs), W: Float32Array.from(W), fronts: fronts.map((f) => ({ x: f.x, G: f.G, fam: f.fam, kind: f.kind })) });
+    frames.push({ t, ub, ub3, xs: Float64Array.from(xs), W: Float32Array.from(W), fronts: fronts.map((f) => ({ x: f.x, G: f.G, fam: f.fam, kind: f.kind, sonic: f.sonic })) });
   };
 
   regions = [uniform(0, L, U0)];
@@ -876,6 +924,53 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
   const slope: Float64Array[] = [];
   const nAct: number[] = [];
   const acm: Float64Array[] = []; // акустические матрицы объёмов [a11, a12, a22]
+
+  // Трассирование приходящих характеристик к текущей стенке-фронту.
+  // Из середины следующего шага следуем назад к x_f + (G−λ_j)·dt/2.
+  // У стенки интерполируем от последнего согласованного состояния до центра
+  // ячейки: её среднее не равно значению на границе узкого веера.
+  // Проецируем только приходящие моды; уходящие определит решение на фронте.
+  const incoming = (f: HFront, i: number, side: -1 | 1, dt: number): V4 => {
+    const r = regions[i];
+    const ref = side < 0 ? f.wm : f.wp;
+    const out = [...ref] as V4;
+    const eig0 = eig(ref);
+    const wall = f.x;
+    const len = rightWall(i)-leftWall(i);
+    const sample = (dx: number): V4 => {
+      const dist = Math.min(Math.abs(dx), Math.max(0,len));
+      if (r.passive) {
+        if (len <= 1e-14) return ref;
+        const far = side < 0 ? r.wl : r.wr;
+        const u = dist/len;
+        return ref.map((v,k)=>v+u*(far[k]-v)) as V4;
+      }
+      const j = side < 0 ? r.n-1 : 0;
+      const xc = 0.5*(r.xs[j]+r.xs[j+1]);
+      const dc = Math.abs(xc-wall);
+      const u = Math.min(1, dist/Math.max(dc,1e-300));
+      if (dist <= dc) return ref.map((v,k)=>v+u*(r.U[4*j+k]-v)) as V4;
+      const xx = wall+side*dist;
+      let kcell = j;
+      while(kcell>0 && xx<r.xs[kcell]) kcell--;
+      while(kcell<r.n-1 && xx>r.xs[kcell+1]) kcell++;
+      const cc = 0.5*(r.xs[kcell]+r.xs[kcell+1]);
+      return ref.map((_,k)=>r.U[4*kcell+k]+slope[i][4*kcell+k]*(xx-cc)) as V4;
+    };
+    for (let j=0;j<4;j++) {
+      if (side < 0 ? j<f.m : j>f.m) continue;
+      if (f.sonic===side && j===f.m) continue;
+      const speed = sigma(eig0,j);
+      const dx = (f.G-speed)*dt/2;
+      if (dx*side <= 0 || Math.abs(speed)<1e-12) continue;
+      const w = sample(dx);
+      const e = waveDir(eig0,j);
+      // Левый собственный вектор: (r, -r/λ)/2.
+      const a = 0.5*(e[0]*(w[0]-ref[0])+e[1]*(w[1]-ref[1])+(e[2]*(w[2]-ref[2])+e[3]*(w[3]-ref[3]))/(speed*speed));
+      for(let k=0;k<4;k++) out[k]+=a*e[k];
+    }
+    return out;
+  };
 
   const handleEventsAt = () => {
     // встречи (повторяем, пока есть: после встречи возможны новые совпадения)
@@ -1070,7 +1165,8 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
       for (let i = 0; i < fronts.length; i++) {
         const f = fronts[i];
         const xh = f.x + 0.5 * dt * f.G;
-        const wl = faceVal(i, true, xh), wr = faceVal(i + 1, false, xh);
+        const wl = characteristic ? incoming(f, i, -1, dt) : faceVal(i, true, xh);
+        const wr = characteristic ? incoming(f, i+1, 1, dt) : faceVal(i + 1, false, xh);
         if (!solveFront(f, wl, wr)) {
           failedInput = { left: toState(wl), right: toState(wr) };
           failed = i;
@@ -1121,6 +1217,20 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
       continue;
     }
 
+    // Проверки на принятых, а не пробных шагах. Не включаем веера как разрывы.
+    if (characteristic) for (const f of fronts) if (f.kind === 'shock') {
+      const fm = exactFlux(f.wm), fp = exactFlux(f.wp);
+      frontChecks.fits++;
+      frontChecks.maxRHResidual = Math.max(frontChecks.maxRHResidual,
+        Math.hypot(...fp.map((v,k)=>v-fm[k]-f.G*(f.wp[k]-f.wm[k]))));
+      const { D, tolerance } = dissipation(f.wm, f.wp, f.G);
+      frontChecks.minDissipationMargin = Math.min(frontChecks.minDissipationMargin, D+tolerance);
+      if (f.sonic) {
+        frontChecks.sonicFits++;
+        frontChecks.maxSonicResidual = Math.max(frontChecks.maxSonicResidual,
+          Math.abs(sigma(eig(f.sonic < 0 ? f.wm : f.wp), f.m)-f.G));
+      }
+    }
     // потоки и обновление
     const d = dCur;
     const hs = hCur;
@@ -1327,6 +1437,7 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
     characteristicFaces,
     fallbackFaces,
     initialAnalyticUntil,
+    frontChecks: characteristic ? { ...frontChecks, minDissipationMargin: frontChecks.fits ? frontChecks.minDissipationMargin : 0 } : undefined,
   };
 }
 
