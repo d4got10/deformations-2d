@@ -36,6 +36,7 @@ import { type Fam, type Segment, type State, boundaryProblem, riemannProblem, tr
 import { solveLinear } from './newton.ts';
 import { profileAt, solveImpact, type ImpactSolution } from './impact.ts';
 import { traceFace, type AcousticMatrix } from './characteristics.ts';
+import { scanShockBirth, splitConservedGrid, type BirthCandidate } from './shockBirth.ts';
 import { interactionWindow, exteriorNodes, exteriorIntegrals, type InteractionWindow } from './interactionWindow.ts';
 import { planAnalytic, analyticNodes, analyticWavesAt, analyticPosition, analyticAverage, analyticBalances, analyticBoundaryIntegrals, type AnalyticDiagnostics, type AnalyticPlan } from './semianalytic.ts';
 
@@ -66,6 +67,8 @@ export interface HybridProblem {
   semianalytic?: boolean;
   /** Контрольный расчёт: отключить локализацию, не отключая аналитическую стадию. */
   globalInteraction?: boolean;
+  /** Контрольный вариант без автоматического выделения кандидатов на новый разрыв. */
+  disableBirth?: boolean;
 }
 
 /** Кадр: кусочно-линейное решение по узлам; на выделенном фронте два узла с одинаковым x. */
@@ -114,6 +117,8 @@ export interface HybridResult {
   initialAnalyticUntil?: number;
   analytic?: AnalyticDiagnostics;
   interactionWindow?: InteractionWindow;
+  birthChecks?: { scans:number; compressionPairs:number; singularPairs:number; candidates:number; promoted:number; rejected:number;
+    minPredictedCrossing?:number; last?:BirthCandidate };
   /** Диагностика только принятых шагов характеристического сопровождения фронтов. */
   frontChecks?: { fits: number; sonicFits: number; maxRHResidual: number; maxSonicResidual: number; minDissipationMargin: number };
 }
@@ -139,7 +144,7 @@ export interface HybridWave {
 export interface HybridEvent {
   t: number;
   x: number;
-  type: 'boundary' | 'collision' | 'reflection' | 'restructure' | 'untrack' | 'failed';
+  type: 'boundary' | 'collision' | 'reflection' | 'restructure' | 'untrack' | 'failed' | 'birth';
   /** Состояния слева и справа от точки события до неё (для границы — у границы и впереди). */
   left?: State;
   right?: State;
@@ -229,6 +234,7 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
   const mat = prob.material;
   const characteristic = prob.semianalytic || prob.smoothMethod === 'characteristics';
   let characteristicFaces = 0;
+  const birthChecks:NonNullable<HybridResult['birthChecks']>={scans:0,compressionPairs:0,singularPairs:0,candidates:0,promoted:0,rejected:0};
   let initialExact: ImpactSolution | null = null;
   let initialAnalyticUntil = 0;
   const analytic: AnalyticPlan | undefined = prob.semianalytic ? planAnalytic(prob,L) : undefined;
@@ -1243,6 +1249,49 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
     if (t < tEnd-1e-13) handleEventsAt();
   } else if (characteristic && initialExact && !failure) seed(initialExact);
 
+  const detectBirth=()=>{
+    if(!prob.semianalytic||prob.disableBirth||failure)return;
+    for(let i=0;i<regions.length;i++){
+      const r=regions[i];
+      if(r.passive||r.n<4)continue;
+      const scan=scanShockBirth(mat,r.xs,r.U,trackTol);
+      birthChecks.scans++;birthChecks.compressionPairs+=scan.compressionPairs;birthChecks.singularPairs+=scan.singularPairs;
+      if(scan.minCrossing!==undefined)birthChecks.minPredictedCrossing=Math.min(birthChecks.minPredictedCrossing??Infinity,scan.minCrossing);
+      const q=scan.candidate;
+      if(!q)continue;
+      birthChecks.candidates++;birthChecks.last=q;
+      const left=toState(q.left),right=toState(q.right);
+      let b:ReturnType<typeof buildFronts>|null=null;
+      try{
+        const rp=riemannProblem(c,left,right,fanStep);
+        if(rp)b=buildFronts(q.x,left,riemannSequence(rp,right));
+      }catch{/* сохраняем исходную область в stopAt */}
+
+      const good=b && b.nf.some(f=>f.m===q.family && strengthF(f)>=0.8*q.strength) && b.nf.every(f=>{
+        const fm=exactFlux(f.wm),fp=exactFlux(f.wp);
+        const residual=Math.hypot(...fp.map((v,k)=>v-fm[k]-f.G*(f.wp[k]-f.wm[k])));
+        const {D,tolerance}=dissipation(f.wm,f.wp,f.G);
+        return residual<=1e-11 && D>=-tolerance && f.kind==='shock' && Number.isFinite(f.G);
+      });
+      if(!good||!b){
+        birthChecks.rejected++;
+        log.push({t,x:q.x,type:'failed',left,right,reason:'Не удалось выделить RH-совместимого кандидата, сохранено исходное состояние'});
+        stopAt('front','Кандидат на новый разрыв не прошёл локальную задачу Римана',q.x,{left,right});
+        return;
+      }
+      // Перестройка геометрии только в существующей грани. Все интегральные
+      // содержания остаются в старых объёмах, новые области имеют длину 0.
+      const grids=splitConservedGrid(r.xs,r.U,q.face);
+      const mk=(g:typeof grids.left,wl:V4,wr:V4):Region=>({passive:false,wl,wr,Q:[0,0,0,0],n:g.xs.length-1,xs:g.xs,U:g.U});
+      const k=b.nf.length;
+      fronts.splice(i,0,...b.nf);
+      regions.splice(i,1,mk(grids.left,r.wl,b.nf[0].wm),...b.gaps.slice(1,k).map(([l,r])=>passive(l,r)),mk(grids.right,b.nf[k-1].wp,r.wr));
+      for(let j=i;j<=i+k;j++)normalize(j);
+      log.push({t,x:q.x,type:'birth',left,right,waves:b.waves,reason:'RH-совместимый сжимающий переход в численной области'});
+      birthChecks.promoted++;events++;maxFronts=Math.max(maxFronts,fronts.length+externalWaves.filter(w=>w.kind==='shock').length);
+      return; // один новый узел события за принятый шаг
+    }
+  };
   let restructureT = -1, restructureCount = 0;
   while (!failure && t < tEnd - 1e-13 && steps < maxSteps) {
     // наклоны, скорость звука, активная часть каждой области
@@ -1576,6 +1625,7 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
     steps++;
     for (const f of fronts) trackSeg(f);
     handleEventsAt();
+    detectBirth();
     if (t >= tFrame - 1e-12 && nextFrame < nF) {
       snapshot();
       nextFrame++;
@@ -1655,6 +1705,7 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
     initialAnalyticUntil,
     analytic: analytic?.diagnostics,
     interactionWindow: window,
+    birthChecks: prob.semianalytic ? birthChecks : undefined,
     frontChecks: characteristic ? { ...frontChecks, minDissipationMargin: frontChecks.fits ? frontChecks.minDissipationMargin : 0 } : undefined,
   };
 }

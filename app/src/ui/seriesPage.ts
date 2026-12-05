@@ -953,6 +953,11 @@ function renderStatus() {
         add('info',`Численное причинное окно [${fmt(win.start,5)}, ${fmt(win.end,5)}], ${pct.toFixed(1)}% отрезка. Независимых внешних волн: ${win.leftWaves.length+win.rightWaves.length}; верхняя граница скорости ${fmt(win.speedBound,4)}c1.`+
           (win.maxCutDeviation===undefined?'':` Макс. невязка следа искусственного среза: ${win.maxCutDeviation.toExponential(2)}.`));
       }
+      const births=hy.birthChecks;
+      if(births && births.scans){
+        add(births.rejected?'warn':'info',`Диагностика рождения разрывов: сканирований ${births.scans}, сжимающихся пар ${births.compressionPairs}, кандидатов ${births.candidates}, выделено ${births.promoted}, отклонено ${births.rejected}. Особых пар ${births.singularPairs}.`+
+          (births.minPredictedCrossing===undefined?'':` Мин. локальная оценка сближения характеристик Δt = ${births.minPredictedCrossing.toExponential(2)} (индикатор, не доказательство разрыва).`));
+      }
       if (hy.failure) add('err', `НЕПОЛНЫЙ РАСЧЁТ: сохранён интервал 0 ≤ t ≤ ${hy.tEnd.toPrecision(8)}. После сбоя решение не вычислялось. Скачайте случай для анализа.`);
       add('info', `${hy.initialAnalyticUntil ? `Автомодельные профили до t = ${fmt(hy.initialAnalyticUntil, 4)}` : 'Допустимый прямой автомодельный профиль не получен, расчёт на сетке с начала'}; характеристических граней: ${hy.characteristicFaces ?? 0}, запасной консервативный поток: ${hy.fallbackFaces ?? 0}. Простые волны не отслеживаются как разрывы. Скачков ниже численного порога: ${hy.untracked}. Горизонт: t = ${fmt(hy.tEnd, 4)}.`);
       if (hy.frontChecks?.fits) {
@@ -1492,7 +1497,7 @@ function pickXt(px: number, py: number, x: number, t: number) {
   let change: HybridEvent | undefined;
   if (st.showFronts && st.hyb?.smoothMethod === 'characteristics') {
     let best = 10;
-    for (const e of st.hyb.log.filter(e=>e.type==='restructure')) {
+    for (const e of st.hyb.log.filter(e=>e.type==='restructure'||e.type==='birth')) {
       const [ex,ey] = toPx(e.x,e.t);
       const dist = Math.hypot(ex-px,ey-py);
       if (dist<best) { best=dist;change=e; }
@@ -1501,7 +1506,7 @@ function pickXt(px: number, py: number, x: number, t: number) {
       const w = change.waves ?? [];
       const relevant = w.filter(q=>q.tracked || q.kind==='simple');
       pick = {x:change.x,t:change.t,lines:[
-        `Перестройка: t = ${fmt(change.t,4)}, x = ${fmt(change.x,4)}`,
+        `${change.type==='birth'?'Выделение нового разрыва':'Перестройка'}: t = ${fmt(change.t,4)}, x = ${fmt(change.x,4)}`,
         ...(change.reason ? [change.reason] : []),
         ...relevant.map(q=>`${FAM_NAME[q.fam]}: ${q.kind==='shock'?'ударная':'простая'}, ампл. ${q.strength.toExponential(2)}`),
         ...(change.verificationFanStep!==undefined ? [`Уточнённый шаг кривой: ${change.verificationFanStep.toExponential(2)}`] : []),
@@ -1741,7 +1746,7 @@ function drawXt() {
           ctx.setLineDash([]);
         }
       }
-      for (const e of st.hyb.log.filter(e=>e.type==='restructure')) {
+      for (const e of st.hyb.log.filter(e=>e.type==='restructure'||e.type==='birth')) {
         const xx=T(e.t), yy=Xv(e.x);
         ctx.beginPath();
         ctx.moveTo(xx,yy-4);ctx.lineTo(xx+4,yy);
