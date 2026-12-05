@@ -537,46 +537,6 @@ export function profileAt(sol: ImpactSolution, xi: number): { F: Vec3; v: Vec3 }
 }
 
 /**
- * Безразмерные перемещения относительно предварительно деформированного состояния:
- * Δu(x1, t) = c1 t · w(ξ),  w(ξ) = −∫_ξ^∞ (F − F0) dξ'.  Возвращает функцию w(ξ).
- */
-export function displacementTable(sol: ImpactSolution, n = 1200): (xi: number) => Vec3 {
-  const xmax = sol.waves[0].xiFront * 1.0001;
-  const xs: number[] = [];
-  for (let i = 0; i <= n; i++) xs.push((xmax * i) / n);
-  // добавляем точные положения разрывов
-  for (const w of sol.waves) {
-    xs.push(w.xiFront, w.xiBack, w.xiFront + 1e-12, w.xiBack - 1e-12);
-    // узлы профиля веера — чтобы интеграл внутри него был точным
-    if (w.profile) for (let j = 0; j < w.profile.length - 1; j++) xs.push(w.profile[j].xi, 0.5 * (w.profile[j].xi + w.profile[j + 1].xi));
-  }
-  xs.sort((a, b) => a - b);
-  const uniq = xs.filter((x, i) => x >= 0 && (i === 0 || x - xs[i - 1] > 1e-13));
-  const W: Vec3[] = new Array(uniq.length);
-  W[uniq.length - 1] = [0, 0, 0];
-  const F0 = sol.problem.F0;
-  for (let i = uniq.length - 2; i >= 0; i--) {
-    const a = uniq[i];
-    const b = uniq[i + 1];
-    const fa = profileAt(sol, a + 1e-14).F;
-    const fb = profileAt(sol, b - 1e-14).F;
-    W[i] = [0, 1, 2].map((k) => W[i + 1][k] - 0.5 * (b - a) * (fa[k] - F0[k] + fb[k] - F0[k])) as Vec3;
-  }
-  return (xi: number) => {
-    if (xi >= xmax) return [0, 0, 0];
-    let lo = 0;
-    let hi = uniq.length - 1;
-    while (hi - lo > 1) {
-      const mid = (lo + hi) >> 1;
-      if (uniq[mid] <= xi) lo = mid;
-      else hi = mid;
-    }
-    const t = (xi - uniq[lo]) / (uniq[hi] - uniq[lo] || 1);
-    return [0, 1, 2].map((k) => W[lo][k] + t * (W[hi][k] - W[lo][k])) as Vec3;
-  };
-}
-
-/**
  * Интегральные законы сохранения для автомодельного решения (независимая проверка сборки,
  * включая вееры):
  *  кинематика: −∫(F − F0)dξ = v̂(0);

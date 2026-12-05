@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type ImpactProblem, type ImpactSolution, conservationCheck, displacementTable, profileAt, solveImpact } from '../src/core/impact.ts';
+import { type ImpactProblem, type ImpactSolution, conservationCheck, profileAt, solveImpact } from '../src/core/impact.ts';
 import { normalize, stress } from '../src/core/material.ts';
 import { type Vec3, energy1d, shearStiffness, traction, traction229 } from '../src/core/material1d.ts';
 import { DISSERTATION_CH2, IMPACT_PRESETS, MATERIAL_1, MATERIAL_2 } from '../src/core/presets.ts';
@@ -133,11 +133,6 @@ describe('уровень 3: согласованность решений для
           expect(Math.abs(c.momentum.lhs[k] - c.momentum.rhs[k])).toBeLessThan(1e-6 * scale);
         }
         expect(Math.abs(c.energy.lhs - c.energy.rhs)).toBeLessThan(1e-4 * Math.abs(c.energy.rhs));
-      });
-      it('перемещение границы: c1·t·w(0) = v(0)·t', () => {
-        const w = displacementTable(sol)(0);
-        const v = sol.zones.at(-1)!.v;
-        for (let k = 0; k < 3; k++) expect(Math.abs(w[k] - v[k])).toBeLessThan(1e-6 * Math.max(...zonesAbs(sol)));
       });
       it('ударные волны термодинамически допустимы (2.45), нейтральная — без диссипации', () => {
         for (const w of sol.waves) {

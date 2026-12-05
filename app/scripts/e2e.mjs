@@ -33,46 +33,8 @@ try {
     page.on('pageerror', (e) => fail(`pageerror: ${e.message}`));
     await page.goto(`http://localhost:${port}/`);
 
-    // ---------- Глава 2 (вкладка по умолчанию) ----------
-    await page.waitForFunction(() => window.__impact?.sol);
-    const ch2 = await page.evaluate(() => window.__impact.sol.waves.map((w) => w.xiFront));
-    if (Math.abs(ch2[0] - 1.00697) > 1e-4 || Math.abs(ch2[1] - 0.56712) > 1e-4) fail(`§2.3, материал 1: ${ch2}`);
-    if ((await page.locator('#i-profiles .chart').count()) !== 9) fail('профилей по ξ должно быть 9');
-    await page.click('#i-play');
-    await page.fill('#i-in-tau', '0.8');
-    await page.dispatchEvent('#i-in-tau', 'change');
-    await page.waitForSelector('#i-sweep svg polyline');
-    await page.screenshot({ path: `${outDir}/ch2-normal-${scheme}.png`, fullPage: true });
-    // ненапряжённая среда: решение главы 2 существует (по волновым кривым)
-    for (const [key, val] of [['p0', '0'], ['s0', '0']]) {
-      await page.fill(`#i-in-${key}`, val);
-      await page.dispatchEvent(`#i-in-${key}`, 'change');
-    }
-    await page.waitForTimeout(500);
-    {
-      const z = await page.evaluate(() => ({ err: window.__impact.error, n: window.__impact.sol?.waves.length, xi: window.__impact.sol?.waves.map((w) => w.xiFront) }));
-      if (z.err || !z.n || Math.abs(z.xi[0] - 1.00736) > 1e-3) fail(`глава 2, p0 = s0 = 0: ${JSON.stringify(z)}`);
-    }
-    await page.selectOption('#i-preset', { index: 0 });
-    await page.waitForTimeout(300);
-    // §2.4.2 с веером
-    await page.selectOption('#i-preset', { index: 4 });
-    await page.waitForTimeout(300);
-    const kinds = await page.evaluate(() => window.__impact.sol.waves.map((w) => w.kind).join(','));
-    if (kinds !== 'shock,rotation,fan') fail(`§2.4.2: структура волн ${kinds}`);
-    await page.selectOption('#i-field', 'g');
-    await page.fill('#i-in-tau', '0.8');
-    await page.dispatchEvent('#i-in-tau', 'change');
-    await page.waitForTimeout(300);
-    await page.screenshot({ path: `${outDir}/ch2-oblique-${scheme}.png`, fullPage: false });
-    if (!(await page.locator('#i-scene').isVisible())) fail('2D-сечение одиночного удара не видно');
-    // переключение типа удара
-    await page.click('#i-bc-velocity');
-    await page.waitForTimeout(300);
-    if (!(await page.evaluate(() => window.__impact.sol?.problem.bc.type === 'velocity'))) fail('переключение на нормальный удар');
-
-    // ---------- Серия ударов ----------
-    await page.click('#tab-series');
+    // Серия ударов открывается сразу, без переключения вкладок.
+    if (!(await page.locator('#s-scene').isVisible())) fail('серия ударов не открылась при загрузке');
     await page.waitForFunction(() => window.__series?.res && window.__series.computing === 0, null, { timeout: 60000 });
     const ser = await page.evaluate(() => ({ kin: window.__series.res.kinematicError, n: window.__series.res.frames.length, w: window.__series.res.work, e: window.__series.res.energyGain }));
     if (Math.abs(ser.kin) > 1e-8) fail(`серия ударов: кинематический баланс ${ser.kin}`);
@@ -206,21 +168,17 @@ try {
     await page.screenshot({ path: `${outDir}/series-${scheme}.png`, fullPage: true });
     if (!(await page.locator('#s-scene').isVisible())) fail('2D-сечение серии не видно');
 
-    // В приложении остались ровно две расчётные вкладки и только 2D-сечения.
-    const tabs = await page.locator('[role=tab]').evaluateAll((els) => els.map((el) => el.dataset.page));
-    if (tabs.join(',') !== 'impact,series') fail(`лишние вкладки: ${tabs}`);
-    if (await page.locator('#page-load, #i-view-3d, #s-view-3d, #i-3d, #s-3d').count()) fail('обнаружен удалённый интерфейс');
+    // Удалённые режимы и навигация больше не присутствуют в DOM.
+    if (await page.locator('[role=tab], #page-impact, #page-load, #i-scene, #i-view-3d, #s-view-3d, #i-3d, #s-3d').count())
+      fail('обнаружен удалённый интерфейс');
+    if (await page.evaluate(() => typeof window.__impact !== 'undefined')) fail('инициализирована удалённая вкладка');
 
-    // Мобильная ширина: нет горизонтальной прокрутки страницы
+    // Мобильная ширина: нет горизонтальной прокрутки страницы.
     await page.setViewportSize({ width: 390, height: 900 });
     await page.waitForTimeout(200);
-    for (const tab of ['impact', 'series']) {
-      await page.click(`#tab-${tab}`);
-      await page.waitForTimeout(200);
-      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-      if (overflow > 1) fail(`горизонтальная прокрутка на телефоне (${tab}): ${overflow}px`);
-      await page.screenshot({ path: `${outDir}/mobile-${tab}-${scheme}.png`, fullPage: false });
-    }
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    if (overflow > 1) fail(`горизонтальная прокрутка на телефоне: ${overflow}px`);
+    await page.screenshot({ path: `${outDir}/mobile-series-${scheme}.png`, fullPage: false });
     await page.close();
   }
 } finally {

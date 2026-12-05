@@ -1944,7 +1944,7 @@ function loop(t: number) {
   const saved = st.t;
   st.t = Math.min(st.t, st.tEnd);
   syncPlay();
-  if ($('page-series').hidden === false) drawAll();
+  drawAll();
   st.t = saved;
   requestAnimationFrame(loop);
 }

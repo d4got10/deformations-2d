@@ -1,4 +1,4 @@
-/** Простые SVG-графики без внешних библиотек: профили по ξ и кривые зависимостей. */
+/** Простые SVG-графики скорости и перемещения границы. */
 
 const NS = 'http://www.w3.org/2000/svg';
 
@@ -47,28 +47,13 @@ export interface Series {
   x: number[];
   y: number[];
   color: string;
-  dash?: string;
-  /** Для каждой точки: допустима ли (недопустимые участки рисуются пунктиром). */
-  ok?: boolean[];
-}
-
-export interface Marker {
-  x: number;
-  y: number;
-  color: string;
-  label: string;
-  shape: 'dot' | 'ring';
 }
 
 export function lineChart(opts: {
   xLabel: string;
   yLabel: string;
   series: Series[];
-  markers?: Marker[];
-  vline?: number;
   xRange?: [number, number];
-  /** Разрешить отрицательные значения по оси Y (по умолчанию ось начинается не ниже 0). */
-  allowNegative?: boolean;
   height?: number;
   width?: number;
 }): HTMLElement {
@@ -79,7 +64,7 @@ export function lineChart(opts: {
   box.className = 'chart';
   const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': opts.yLabel }, box);
   const xs = opts.series.flatMap((s) => s.x);
-  const ys = [...opts.series.flatMap((s) => s.y), ...(opts.markers ?? []).map((p) => p.y)];
+  const ys = opts.series.flatMap((s) => s.y);
   if (!xs.length) {
     el('text', { x: W / 2, y: H / 2, 'text-anchor': 'middle' }, svg).textContent = 'Нет решений в этом диапазоне';
     return box;
@@ -93,7 +78,7 @@ export function lineChart(opts: {
     y1 = y1 > 0 ? y1 * 1.25 : y1 < 0 ? 0 : 1;
   }
   const pad = (y1 - y0) * 0.08;
-  y0 = opts.allowNegative ? y0 - pad : Math.max(0, y0 - pad);
+  y0 = Math.max(0, y0 - pad);
   y1 += pad;
   const X = (x: number) => m.l + ((x - x0) / (x1 - x0 || 1)) * (W - m.l - m.r);
   const Y = (y: number) => m.t + ((y1 - y) / (y1 - y0 || 1)) * (H - m.t - m.b);
@@ -111,111 +96,24 @@ export function lineChart(opts: {
   el('text', { x: (m.l + W - m.r) / 2, y: H - 4, 'text-anchor': 'middle' }, svg).textContent = opts.xLabel;
   el('text', { x: 12, y: (m.t + H - m.b) / 2, 'text-anchor': 'middle', transform: `rotate(-90 12 ${(m.t + H - m.b) / 2})` }, svg).textContent =
     opts.yLabel;
-  if (opts.vline !== undefined)
-    el('line', { x1: X(opts.vline), x2: X(opts.vline), y1: m.t, y2: H - m.b, class: 'zero' }, svg);
-
   for (const s of opts.series) {
-    // разбиваем на участки по допустимости
-    let start = 0;
-    for (let i = 1; i <= s.x.length; i++) {
-      const okPrev = s.ok?.[i - 1] ?? true;
-      const okCur = i < s.x.length ? (s.ok?.[i] ?? true) : !okPrev;
-      if (okCur !== okPrev || i === s.x.length) {
-        const pts = [];
-        for (let j = start; j < Math.min(i + 1, s.x.length); j++) pts.push(`${X(s.x[j])},${Y(s.y[j])}`);
-        if (pts.length > 1)
-          el(
-            'polyline',
-            {
-              points: pts.join(' '),
-              fill: 'none',
-              stroke: s.color,
-              'stroke-width': okPrev ? 2 : 1.6,
-              'stroke-dasharray': okPrev ? (s.dash ?? 'none') : '1.5 3',
-              'stroke-linecap': 'round',
-            },
-            svg,
-          );
-        start = i;
-      }
-    }
-  }
-  for (const p of opts.markers ?? []) {
-    const c = el('circle', { cx: X(p.x), cy: Y(p.y), r: p.shape === 'dot' ? 4 : 5 }, svg);
-    if (p.shape === 'dot') c.setAttribute('fill', p.color);
-    else {
-      c.setAttribute('fill', 'none');
-      c.setAttribute('stroke', p.color);
-      c.setAttribute('stroke-width', '2');
-    }
-    el('title', {}, c).textContent = p.label;
+    if (s.x.length > 1)
+      el('polyline', {
+        points: s.x.map((x, i) => `${X(x)},${Y(s.y[i])}`).join(' '),
+        fill: 'none',
+        stroke: s.color,
+        'stroke-width': 2,
+        'stroke-linecap': 'round',
+      }, svg);
   }
   const leg = document.createElement('div');
   leg.className = 'legend-inline';
   for (const s of opts.series) {
     const sp = document.createElement('span');
     sp.style.color = s.color;
-    if (s.dash) sp.className = 'dash';
     sp.textContent = s.label;
     leg.appendChild(sp);
   }
-  const seen = new Set<string>();
-  for (const p of opts.markers ?? []) {
-    if (seen.has(p.label)) continue;
-    seen.add(p.label);
-    const sp = document.createElement('span');
-    sp.className = 'dot';
-    sp.style.color = p.color;
-    sp.textContent = p.label;
-    leg.appendChild(sp);
-  }
   box.appendChild(leg);
-  return box;
-}
-
-/**
- * Компактный профиль величины по ξ (как диаграммы рис. 11, 16, 18): кусочно-гладкая функция
- * со скачками на ударных волнах; вертикальные метки — положения волн.
- */
-export function profileChart(
-  title: string,
-  xs: number[],
-  ys: number[],
-  marks: { x: number; label: string; fan?: [number, number] }[],
-  color: string,
-): HTMLElement {
-  const W = 260;
-  const H = 130;
-  const m = { l: 60, r: 8, t: 20, b: 22 };
-  const box = document.createElement('div');
-  box.className = 'chart';
-  const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': title }, box);
-  el('text', { x: 6, y: 13, class: 'title' }, svg).textContent = title;
-  const xmax = Math.max(...xs);
-  let ymin = Math.min(...ys);
-  let ymax = Math.max(...ys);
-  const span = ymax - ymin || Math.abs(ymax) || 1e-6;
-  ymin -= span * 0.15;
-  ymax += span * 0.15;
-  const X = (x: number) => m.l + (x / xmax) * (W - m.l - m.r);
-  const Y = (y: number) => m.t + ((ymax - y) / (ymax - ymin)) * (H - m.t - m.b);
-  for (const mk of marks) {
-    if (mk.fan) el('rect', { x: X(mk.fan[1]), y: m.t, width: Math.max(1, X(mk.fan[0]) - X(mk.fan[1])), height: H - m.t - m.b, fill: color, 'fill-opacity': 0.12 }, svg);
-    el('line', { x1: X(mk.x), x2: X(mk.x), y1: m.t, y2: H - m.b, class: 'zero' }, svg);
-  }
-  const labelled: number[] = [];
-  for (const mk of marks) {
-    if (labelled.some((x) => Math.abs(X(x) - X(mk.x)) < 22)) continue;
-    labelled.push(mk.x);
-    el('text', { x: X(mk.x), y: H - 7, 'text-anchor': 'middle' }, svg).textContent = mk.label;
-  }
-  const ticksY = niceTicks(ymin, ymax, 3);
-  for (const t of ticksY) {
-    el('line', { x1: m.l - 3, x2: m.l, y1: Y(t), y2: Y(t), class: 'axis' }, svg);
-    el('text', { x: m.l - 5, y: Y(t) + 3.5, 'text-anchor': 'end' }, svg).textContent = tickLabel(t, ticksY);
-  }
-  el('line', { x1: m.l, x2: m.l, y1: m.t, y2: H - m.b, class: 'axis' }, svg);
-  if (ymin < 0 && ymax > 0) el('line', { x1: m.l, x2: W - m.r, y1: Y(0), y2: Y(0), class: 'zero' }, svg);
-  el('polyline', { points: xs.map((x, i) => `${X(x)},${Y(ys[i])}`).join(' '), fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-linejoin': 'round' }, svg);
   return box;
 }
