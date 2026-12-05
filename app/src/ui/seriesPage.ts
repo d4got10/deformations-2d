@@ -6,7 +6,7 @@
 import { type FrontsFrame, type FrontsResult, type Segment, stateAt } from '../core/fronts.ts';
 import { type Pulse, type SeriesFrame, type SeriesProblem, type SeriesResult, boundaryMotion, cell } from '../core/fv1d.ts';
 import { caseReport, serializeCase, type CaseInput } from '../core/caseReport.ts';
-import { analyticNodes } from '../core/semianalytic.ts';
+import { analyticNodes, analyticWavesAt, analyticPosition } from '../core/semianalytic.ts';
 import { type HybridFrame, type HybridResult, type HybridEvent, hybridStateAt } from '../core/hybrid.ts';
 import { profileAt, solveImpact } from '../core/impact.ts';
 import { type Material, normalize } from '../core/material.ts';
@@ -722,7 +722,7 @@ function hybInterp(t: number) {
     }
     const f:HybridFrame={t,ub,ub3,xs:Float64Array.from(nodes.map(n=>n.x)),
       W:Float32Array.from(nodes.flatMap(n=>[n.w[0]-st.F0[0],n.w[1]-st.F0[2],n.w[2],n.w[3]])),
-      fronts:a.waves.filter(w=>w.kind==='shock' && w.born<t).map(w=>({x:Math.min(st.hyb!.xView,w.lo*(t-w.born)),G:w.lo,fam:w.fam,kind:'shock',sonic:w.sonic}))};
+      fronts:analyticWavesAt(a,t).filter(w=>w.kind==='shock').map(w=>({x:Math.max(0,Math.min(st.hyb!.xView,analyticPosition(w,w.lo,t))),G:w.lo,fam:w.fam,kind:'shock',sonic:w.sonic}))};
     return {f0:f,f1:f,w:0,at(x:number,out:Float64Array){sampleW(f,x,out,0);}};
   }
   const fr = st.hyb!.frames;
@@ -932,7 +932,7 @@ function renderStatus() {
         const a = hy.analytic;
         const why = {horizon:'достигнут горизонт без взаимодействия',interaction:'первая встреча независимых волн', 'boundary-solver':'не удалось построить допустимый автомодельный пакет',outflow:'достигнута правая граница'}[a.reason];
         add(a.reason === 'boundary-solver' ? 'warn' : 'info',
-          `Полуаналитический метод (прототип): до t = ${fmt(a.until, 6)} без сеточных шагов; пакетов ${a.launches}, непрерывных вееров ${a.fans}, физических разрывов ${a.discontinuities}. ${why}. `+
+          `Полуаналитический метод (прототип): до t = ${fmt(a.until, 6)} без сеточных шагов; пакетов ${a.launches}, непрерывных вееров ${a.fans}, физических разрывов ${a.discontinuities}; встреч ${a.interactions}, отражений ${a.reflections}. ${why}. `+
           (a.reason === 'horizon' ? 'Весь интервал рассчитан автомодельно.' : `Переход при x = ${fmt(a.x, 6)} к общему характеристическому решателю. Локализация расчёта после пересечения пакетов пока не реализована.`) +
           ` Макс. невязка на автомодельных разрывах: ${a.maxRHResidual.toExponential(2)}.`);
       }

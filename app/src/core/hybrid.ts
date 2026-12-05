@@ -36,7 +36,7 @@ import { type Fam, type Segment, type State, boundaryProblem, riemannProblem, tr
 import { solveLinear } from './newton.ts';
 import { profileAt, solveImpact, type ImpactSolution } from './impact.ts';
 import { traceFace, type AcousticMatrix } from './characteristics.ts';
-import { planAnalytic, analyticNodes, analyticAverage, analyticBalances, analyticBoundaryIntegrals, type AnalyticDiagnostics, type AnalyticPlan } from './semianalytic.ts';
+import { planAnalytic, analyticNodes, analyticWavesAt, analyticPosition, analyticAverage, analyticBalances, analyticBoundaryIntegrals, type AnalyticDiagnostics, type AnalyticPlan } from './semianalytic.ts';
 
 export interface HybridProblem {
   material: Material;
@@ -1161,8 +1161,8 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
         return {t:time, ub:b.ub, ub3:b.ub3,
           xs:Float64Array.from(nodes.map(n=>n.x)),
           W:Float32Array.from(nodes.flatMap(n=>[n.w[0]-p0,n.w[1]-s0,n.w[2],n.w[3]])),
-          fronts:a.diagnostics.waves.filter(w=>w.kind==='shock' && w.born<time).map(w=>({
-            x:Math.min(L,w.lo*(time-w.born)), G:w.lo, fam:w.fam, kind:'shock', sonic:w.sonic
+          fronts:analyticWavesAt(a.diagnostics,time).filter(w=>w.kind==='shock').map(w=>({
+            x:Math.max(0,Math.min(L,analyticPosition(w,w.lo,time))), G:w.lo, fam:w.fam, kind:'shock', sonic:w.sonic
           }))};
       };
       frames[0] = makeFrame(0);
@@ -1178,21 +1178,28 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
       const last=a.launches.at(-1);
       dCur=last?.d??0; hCur=last?.h??0;
       for(const change of changes) if(change<t) applied.add(change);
-      for(const launch of a.launches){
-        log.push({t:launch.t,x:0,type:'boundary',left:toState(launch.before),d:launch.d,h:launch.h,
-          waves:launch.waves.map(w=>({fam:w.fam,dir:1,kind:w.kind==='fan'?'simple':'shock',
-            G:(w.lo+w.hi)/2,strength:Math.hypot(w.left[0]-w.right[0],w.left[1]-w.right[1]),
-            tracked:w.kind==='shock',L:toState(w.left),R:toState(w.right),sonic:w.sonic}))});
+      const eventWave=(w:import('./semianalytic.ts').AnalyticWave):HybridWave=>({fam:w.fam,dir:Math.sign((w.lo+w.hi)/2),
+        kind:w.kind==='fan'?'simple':'shock',G:(w.lo+w.hi)/2,
+        strength:Math.hypot(w.left[0]-w.right[0],w.left[1]-w.right[1]),
+        tracked:w.kind==='shock',L:toState(w.left),R:toState(w.right),sonic:w.sonic});
+      for(const e of a.diagnostics.events){
+        log.push({t:e.t,x:e.x,type:e.type,left:toState(e.left),right:e.right?toState(e.right):undefined,
+          d:e.d,h:e.h,incoming:e.incoming.map(eventWave),waves:e.outgoing.map(eventWave)});
         events++;
       }
-      fronts=a.diagnostics.waves.filter(w=>w.kind==='shock' && w.born<t).map(w=>({
-        x:Math.min(L,w.lo*(t-w.born)),G:w.lo,fam:w.fam,m:mOf(w.fam,1),
+      const active=analyticWavesAt(a.diagnostics,t);
+      for(const w of a.diagnostics.waves.filter(w=>w.kind==='shock' && w.end!==undefined && w.end<t)){
+        segments.push({x0:w.x0,t0:w.born,x1:analyticPosition(w,w.lo,w.end!),t1:w.end!,
+          fam:w.fam,kind:'shock',strength:Math.hypot(w.left[0]-w.right[0],w.left[1]-w.right[1])});
+      }
+      fronts=active.filter(w=>w.kind==='shock').map(w=>({
+        x:Math.max(0,Math.min(L,analyticPosition(w,w.lo,t))),G:w.lo,fam:w.fam,m:mOf(w.fam,Math.sign(w.lo)),
         wm:[...w.left],wp:[...w.right],kind:'shock',born:w.born,sonic:w.sonic,
-        segX:0,segT:w.born,segG:w.lo,px:Math.min(L,w.lo*(t-w.born)),pt:t
+        segX:w.x0,segT:w.born,segG:w.lo,px:Math.max(0,Math.min(L,analyticPosition(w,w.lo,t))),pt:t
       }));
       // Одновременное касание может дать одинаковые координаты округлённо.
       for(let i=1;i<fronts.length;i++) fronts[i].x=Math.max(fronts[i-1].x,fronts[i].x);
-      maxFronts=fronts.length;
+      maxFronts=Math.max(fronts.length,...frames.map(f=>f.fronts.length));
       const nodes=analyticNodes(a,t,L);
       regions=Array.from({length:fronts.length+1},(_,i)=>{
         const l=leftWall(i),r=rightWall(i);

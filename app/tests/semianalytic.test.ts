@@ -86,3 +86,22 @@ describe('Полуаналитическое представление неза
     expect(Math.abs(b.shearKinematicError)).toBeLessThan(2e-7);
   },30000);
 });
+
+describe('Событийные встречи и отражения',()=>{
+  it('два осевых воздействия: встречи и отражение без перехода на сетку',()=>{
+    const F0:Vec3=[0,0,0];
+    const p={...common,F0,pulses:[{start:0,duration:.12,d:-.002},{start:.12,duration:.12,d:.002}],tEnd:4,length:5,frames:45};
+    const r=solveHybrid(p),a=r.analytic!;
+    expect(a.reason).toBe('horizon');
+    expect(a.interactions).toBe(3);
+    expect(a.reflections).toBe(1);
+    expect(r.steps).toBe(0);
+    expect(r.segments.some(s=>s.x0>0 && s.x1<s.x0)).toBe(true);
+    expect(a.waves.some(w=>w.end!==undefined)).toBe(true);
+    expect(a.events.filter(e=>e.type==='collision').every(e=>e.incoming.length>=2)).toBe(true);
+    expect(r.frames.every(f=>f.xs.every((x,i)=>i===0||x>=f.xs[i-1]))).toBe(true);
+    expect(r.frames.at(-1)!.fronts.length).toBe(a.waves.filter(w=>w.kind==='shock'&&w.end===undefined).length);
+    expect(Math.abs(r.kinematicError)).toBeLessThan(1e-12);
+    expect(Math.abs(r.work-r.energyGain-r.shockDissipation)).toBeLessThan(1e-15);
+  });
+});

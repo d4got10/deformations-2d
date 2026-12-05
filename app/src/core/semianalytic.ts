@@ -11,13 +11,16 @@
 import type { Material } from './material.ts';
 import { energy1d, traction, type Vec3 } from './material1d.ts';
 import { boundaryMotion, type Pulse } from './fv1d.ts';
-import { boundaryProblem, type Fam, type State } from './fronts.ts';
+import { boundaryProblem, riemannProblem, type Fam, type State } from './fronts.ts';
 import { solveImpact, type ImpactSolution } from './impact.ts';
 
 export type WaveState = [number, number, number, number];
 export interface AnalyticNode { xi: number; w: WaveState }
 export interface AnalyticWave {
   born: number;
+  x0: number;
+  /** Момент поглощения волны локальной задачей; история сохраняется. */
+  end?: number;
   fam: Fam;
   kind: 'shock' | 'fan';
   /** Скорости границ области, в порядке слева направо. */
@@ -36,6 +39,12 @@ interface Launch {
   d: number;
   h: number;
   waves: AnalyticWave[];
+  type?: 'boundary' | 'reflection';
+}
+export interface AnalyticEvent {
+  t: number; x: number; type: 'boundary'|'collision'|'reflection';
+  left: WaveState; right?: WaveState; d?: number; h?: number;
+  incoming: AnalyticWave[]; outgoing: AnalyticWave[];
 }
 export interface AnalyticDiagnostics {
   until: number;
@@ -45,6 +54,10 @@ export interface AnalyticDiagnostics {
   fans: number;
   discontinuities: number;
   maxRHResidual: number;
+  interactions: number;
+  reflections: number;
+  events: AnalyticEvent[];
+  interactionType?: 'shock-shock' | 'shock-fan' | 'fan-fan' | 'fan-boundary';
   /** Данные, из которых можно восстановить непрерывные профили до перехода. */
   waves: AnalyticWave[];
 }
@@ -71,7 +84,7 @@ export function analyticRH(mat: Material, w: AnalyticWave): number {
 }
 function jump(mat: Material,born: number,fam: Fam,G: number,left: WaveState,right: WaveState): AnalyticWave {
   const q=(w: WaveState) => {const f=flux(mat,w);return f[2]*w[2]+f[3]*w[3];};
-  return {born,fam,kind:'shock',lo:G,hi:G,left,right,
+  return {born,x0:0,fam,kind:'shock',lo:G,hi:G,left,right,
     dissipation:G*(energy(mat,right)-energy(mat,left))-(q(right)-q(left))};
 }
 function fromImpact(mat: Material,ex: ImpactSolution,born: number): AnalyticWave[] | null {
@@ -83,28 +96,28 @@ function fromImpact(mat: Material,ex: ImpactSolution,born: number): AnalyticWave
     if(w.kind==='shock')out.push(jump(mat,born,w.family as Fam,w.xiFront,left,right));
     else if(w.kind==='fan' && w.profile && w.profile.length>=2){
       const nodes=w.profile.map(p=>({xi:p.xi,w:fromZone(p)})).reverse();
-      out.push({born,fam:w.family as Fam,kind:'fan',lo:w.xiBack,hi:w.xiFront,left,right,nodes,dissipation:0});
+      out.push({born,x0:0,fam:w.family as Fam,kind:'fan',lo:w.xiBack,hi:w.xiFront,left,right,nodes,dissipation:0});
     }else return null;
   }
   return out;
 }
-function fromCurves(mat: Material,a: WaveState,d: number,h: number,born: number,fanStep: number): AnalyticWave[] | null {
-  const q=boundaryProblem({m:mat,continuousFans:true},asState(a),d,fanStep,h);
-  if(!q)return null;
-  const reversed: AnalyticWave[]=[];
+type CurvePiece = {G:number; behind:State; kind:'shock'|'simple'; fanXi?:[number,number]};
+type Curve = {pieces:CurvePiece[]};
+function curveWaves(mat:Material,a:WaveState,curves:{fam:Fam;curve:Curve}[],dir:1|-1,born:number,x0:number):AnalyticWave[]|null{
+  const out:AnalyticWave[]=[];
   let ahead=a;
-  for(const fam of ['fast','slow'] as const){
-    const pcs=q[fam].pieces;
+  for(const {fam,curve} of curves){
+    const pcs=curve.pieces;
     for(let i=0;i<pcs.length;){
       const p=pcs[i],behind=fromState(p.behind);
       if(dist(ahead,behind)<1e-14){ahead=behind;i++;continue;}
       if(p.kind==='shock'){
-        reversed.push(jump(mat,born,fam,p.G,behind,ahead));ahead=behind;i++;continue;
+        out.push({...jump(mat,born,fam,p.G,dir>0?behind:ahead,dir>0?ahead:behind),x0});
+        ahead=behind;i++;continue;
       }
-      // Только доказанно непрерывные шаги RK4. Секущие Hugoniot нельзя
-      // изображать непрерывным веером, даже если они помечены как simple.
+      // Только непрерывные шаги RK4, не секущие ударной адиабаты.
       if(!p.fanXi)return null;
-      const right=ahead;
+      const start=ahead;
       const nodes:AnalyticNode[]=[{xi:p.fanXi[0],w:ahead}];
       while(i<pcs.length && pcs[i].kind==='simple'){
         const pc=pcs[i++];
@@ -112,16 +125,21 @@ function fromCurves(mat: Material,a: WaveState,d: number,h: number,born: number,
         ahead=fromState(pc.behind);
         nodes.push({xi:pc.fanXi[1],w:ahead});
       }
-      nodes.reverse();
-      reversed.push({born,fam,kind:'fan',lo:nodes[0].xi,hi:nodes.at(-1)!.xi,left:ahead,right,nodes,dissipation:0});
+      if(dir>0)nodes.reverse();
+      out.push({born,x0,fam,kind:'fan',lo:nodes[0].xi,hi:nodes.at(-1)!.xi,
+        left:dir>0?ahead:start,right:dir>0?start:ahead,nodes,dissipation:0});
     }
   }
-  return reversed.reverse();
+  return dir>0?out.reverse():out;
 }
-function valid(mat: Material,waves:AnalyticWave[],a:WaveState,d:number,h:number):boolean {
+function fromCurves(mat:Material,a:WaveState,d:number,h:number,born:number,fanStep:number):AnalyticWave[]|null{
+  const q=boundaryProblem({m:mat,continuousFans:true},asState(a),d,fanStep,h);
+  return q?curveWaves(mat,a,[{fam:'fast',curve:q.fast},{fam:'slow',curve:q.slow}],1,born,0):null;
+}
+function validSequence(mat:Material,waves:AnalyticWave[],left:WaveState,right:WaveState):boolean {
   let previous:AnalyticWave|undefined;
   for(const w of waves){
-    if(!(w.lo>0 && w.hi>=w.lo && Number.isFinite(w.hi)) || ![...w.left,...w.right].every(Number.isFinite))return false;
+    if(!(Number.isFinite(w.lo) && w.hi>=w.lo && Number.isFinite(w.hi)) || ![...w.left,...w.right].every(Number.isFinite))return false;
     if(previous && (previous.hi>w.lo+2e-9 || dist(previous.right,w.left)>1e-10))return false;
     if(w.kind==='shock'){
       if(analyticRH(mat,w)>1e-11 || w.dissipation< -1e-13)return false;
@@ -132,9 +150,34 @@ function valid(mat: Material,waves:AnalyticWave[],a:WaveState,d:number,h:number)
     }
     previous=w;
   }
-  const end=waves[0]?.left??a;
-  // Конечное состояние справа совпадает с исходным; скорость у границы задана.
-  return dist(waves.at(-1)?.right??a,a)<1e-10 && Math.hypot(end[2]-d,end[3]-h)<1e-10;
+  if(!waves.length)return dist(left,right)<1e-10;
+  return dist(waves[0].left,left)<1e-10 && dist(waves.at(-1)!.right,right)<1e-10;
+}
+function valid(mat:Material,waves:AnalyticWave[],a:WaveState,d:number,h:number):boolean{
+  const left=waves[0]?.left??a;
+  return waves.every(w=>w.lo>0) && validSequence(mat,waves,left,a) && Math.hypot(left[2]-d,left[3]-h)<1e-10;
+}
+function sonic(waves:AnalyticWave[]){
+  for(let i=0;i<waves.length;i++){
+    const w=waves[i];
+    if(w.kind!=='shock')continue;
+    const l=waves[i-1],r=waves[i+1];
+    if(l?.kind==='fan' && l.fam===w.fam && Math.abs(l.hi-w.lo)<2e-9)w.sonic=-1;
+    else if(r?.kind==='fan' && r.fam===w.fam && Math.abs(r.lo-w.hi)<2e-9)w.sonic=1;
+  }
+  return waves;
+}
+function solveMeeting(prob:Problem,left:WaveState,right:WaveState,t:number,x:number):AnalyticWave[]|null{
+  if(dist(left,right)<1e-13)return [];
+  try{
+    const rp=riemannProblem({m:prob.material,continuousFans:true},asState(left),asState(right),prob.fanStep??2.5e-4);
+    if(!rp)return null;
+    const l=curveWaves(prob.material,left,[{fam:'fast',curve:rp.LF},{fam:'slow',curve:rp.LS}],-1,t,x);
+    const r=curveWaves(prob.material,right,[{fam:'fast',curve:rp.RF},{fam:'slow',curve:rp.RS}],1,t,x);
+    if(!l || !r)return null;
+    const result=[...l,...r];
+    return validSequence(prob.material,result,left,right)?sonic(result):null;
+  }catch{return null;}
 }
 function launch(prob:Problem,a:WaveState,d:number,h:number,born:number):AnalyticWave[]|null {
   let waves:AnalyticWave[]|null=null;
@@ -149,68 +192,111 @@ function launch(prob:Problem,a:WaveState,d:number,h:number,born:number):Analytic
     if(!waves || !valid(prob.material,waves,a,d,h))waves=fromCurves(prob.material,a,d,h,born,prob.fanStep??2.5e-4);
   }catch{return null;}
   if(!waves || !valid(prob.material,waves,a,d,h))return null;
-  for(let i=0;i<waves.length;i++){
-    const w=waves[i];
-    if(w.kind!=='shock')continue;
-    const l=waves[i-1],r=waves[i+1];
-    if(l?.kind==='fan' && l.fam===w.fam && Math.abs(l.hi-w.lo)<2e-9)w.sonic=-1;
-    else if(r?.kind==='fan' && r.fam===w.fam && Math.abs(r.lo-w.hi)<2e-9)w.sonic=1;
-  }
-  return waves;
+  return sonic(waves);
 }
-const pos = (w:AnalyticWave,c:number,t:number) => c*Math.max(0,t-w.born);
+export const analyticPosition=(w:AnalyticWave,c:number,t:number)=>w.x0+c*Math.max(0,t-w.born);
+/** Левый временной след: в точности в момент события сохраняются входящие волны. */
+export function analyticWavesAt(d:AnalyticDiagnostics,t:number):AnalyticWave[]{
+  return d.waves.filter(w=>w.born<t && (w.end===undefined||w.end>=t))
+    .sort((a,b)=>{
+      const dx=analyticPosition(a,a.lo,t)-analyticPosition(b,b.lo,t);
+      return Math.abs(dx)>1e-13?dx:b.lo-a.lo;
+    });
+}
 export function planAnalytic(prob:Problem,L:number):AnalyticPlan {
   const initial:WaveState=[prob.F0[0],prob.F0[2],0,0];
-  let boundary=initial;
-  const launches:Launch[]=[];
-  const waves:AnalyticWave[]=[];
+  let boundary=initial,dCur=0,hCur=0;
+  const launches:Launch[]=[],events:AnalyticEvent[]=[];
+  const waves:AnalyticWave[]=[],active:AnalyticWave[]=[];
   const changes=[...new Set([0,...prob.pulses.flatMap(p=>[p.start,p.start+p.duration])])]
     .filter(t=>t>=0 && t<prob.tEnd).sort((a,b)=>a-b);
-  let until=0,reason:AnalyticDiagnostics['reason']='horizon',x=0;
-  // waves хранятся в пространственном порядке. Пока пакеты не встретились,
-  // их соседние границы движутся по прямым; событий внутри веера нет.
-  for(const t of [...changes,prob.tEnd]){
-    let hit=t;
-    let cause: typeof reason | 'interaction' | 'outflow' = 'horizon';
-    let hitX=0;
-    for(let i=0;i+1<waves.length;i++){
-      const l=waves[i],r=waves[i+1];
-      if(l.born===r.born || l.hi<=r.lo)continue;
-      const tau=(l.hi*l.born-r.lo*r.born)/(l.hi-r.lo);
-      if(tau>=until-1e-12 && tau<=hit){
-        hit=Math.max(until,tau);cause='interaction';hitX=pos(l,l.hi,hit);
+  let until=0,reason:AnalyticDiagnostics['reason']='horizon',x=0,index=0;
+  let interactionType:AnalyticDiagnostics['interactionType'];
+  const tol=1e-12*Math.max(1,L),pos=analyticPosition;
+  const accept=(newWaves:AnalyticWave[])=>waves.push(...newWaves);
+  const replace=(i:number,count:number,out:AnalyticWave[])=>{
+    const incoming=active.slice(i,i+count);
+    for(const w of incoming)w.end=until;
+    active.splice(i,count,...out);accept(out);
+    return incoming;
+  };
+  for(let guard=0;guard<10000;guard++){
+    let hit=changes[index]??prob.tEnd;
+    let cause:'boundary'|'horizon'|'collision'|'reflection'|'outflow'=index<changes.length?'boundary':'horizon';
+    let hitX=0,at=-1;
+    for(let i=0;i+1<active.length;i++){
+      const l=active[i],r=active[i+1];
+      if(l.hi<=r.lo+1e-12)continue;
+      const tau=(r.x0-r.lo*r.born-l.x0+l.hi*l.born)/(l.hi-r.lo);
+      if(tau>=until-1e-12 && tau<=hit && tau<prob.tEnd){
+        hit=Math.max(until,tau);cause='collision';hitX=pos(l,l.hi,hit);at=i;
       }
     }
-    for(const w of waves){
-      const tau=w.born+L/w.hi;
-      if(tau>=until-1e-12 && tau<=hit){
-        hit=Math.max(until,tau);cause='outflow';hitX=L;
-      }
+    if(active.length && active[0].lo<0){
+      const w=active[0],tau=w.born-w.x0/w.lo;
+      if(tau>=until-1e-12 && tau<=hit && tau<prob.tEnd){hit=Math.max(until,tau);cause='reflection';hitX=0;at=0;}
     }
-    if(cause!=='horizon'){until=hit;reason=cause;x=hitX;break;}
-    until=t;
-    if(t===prob.tEnd)break;
-    const [d,h]=boundaryMotion(prob.pulses,t);
-    if(Math.hypot(d-boundary[2],h-boundary[3])<1e-13)continue;
-    const local=launch(prob,boundary,d,h,t);
-    if(!local?.length){reason='boundary-solver';break;}
-    const after=local[0].left;
-    launches.push({t,before:boundary,after,d,h,waves:local});
-    boundary=after;
-    waves.unshift(...local);
+    for(const w of active){
+      if(w.hi<=0)continue;
+      const tau=w.born+(L-w.x0)/w.hi;
+      if(tau>=until-1e-12 && tau<=hit && tau<prob.tEnd){hit=Math.max(until,tau);cause='outflow';hitX=L;}
+    }
+    until=hit;x=hitX;
+    if(cause==='horizon')break;
+    if(cause==='outflow'){reason='outflow';break;}
+    if(cause==='collision'){
+      let i=at,j=at+1;
+      // Одновременная встреча: нельзя решить пару, оставив третью волну в той же точке.
+      while(i>0 && Math.abs(pos(active[i-1],active[i-1].hi,until)-x)<tol)i--;
+      while(j+1<active.length && Math.abs(pos(active[j+1],active[j+1].lo,until)-x)<tol)j++;
+      const parents=active.slice(i,j+1),fans=parents.filter(w=>w.kind==='fan').length;
+      if(fans){reason='interaction';interactionType=fans===parents.length?'fan-fan':'shock-fan';break;}
+      const left=parents[0].left,right=parents.at(-1)!.right;
+      const out=solveMeeting(prob,left,right,until,x);
+      if(!out){reason='interaction';interactionType='shock-shock';break;}
+      const incoming=replace(i,j-i+1,out);
+      events.push({t:until,x,type:'collision',left,right,incoming,outgoing:out});
+      continue;
+    }
+    // Изменение граничной скорости и одновременное отражение решаются одной краевой задачей.
+    let count=0,a=boundary;
+    if(cause==='reflection'){
+      while(count<active.length && Math.abs(pos(active[count],active[count].lo,until))<tol){
+        if(active[count].kind==='fan'){reason='interaction';interactionType='fan-boundary';break;}
+        a=active[count].right;count++;
+      }
+      if(reason==='interaction')break;
+    }
+    const change=changes[index]!==undefined && Math.abs(changes[index]-until)<1e-12;
+    const [d,h]=change?boundaryMotion(prob.pulses,changes[index]):[dCur,hCur];
+    if(!count && Math.hypot(d-a[2],h-a[3])<1e-13){index++;continue;}
+    const local= Math.hypot(d-a[2],h-a[3])<1e-13 ? [] : launch(prob,a,d,h,until);
+    if(!local){reason='boundary-solver';break;}
+    if(!local.length && !count){reason='boundary-solver';break;}
+    if(change)index++;
+    const after=local[0]?.left??a;
+    const type=count?'reflection':'boundary';
+    const incoming=replace(0,count,local);
+    launches.push({t:until,before:a,after,d,h,waves:local,type});
+    events.push({t:until,x:0,type,left:boundary,right:a,d,h,incoming,outgoing:local});
+    boundary=after;dCur=d;hCur=h;
+    if(guard===9999){reason='interaction';break;}
   }
-  return {initial,launches,diagnostics:{until,reason,x,launches:launches.length,
+  // Не выдаём исчерпание лимита за достижение горизонта.
+  if(reason==='horizon' && until<prob.tEnd){reason='interaction';}
+  return {initial,launches,diagnostics:{until,reason,x,interactionType,launches:launches.filter(l=>l.type!=='reflection').length,
+    interactions:events.filter(e=>e.type==='collision').length,reflections:events.filter(e=>e.type==='reflection').length,events,
     fans:waves.filter(w=>w.kind==='fan').length,discontinuities:waves.filter(w=>w.kind==='shock').length,
     maxRHResidual:Math.max(0,...waves.filter(w=>w.kind==='shock').map(w=>analyticRH(prob.material,w))),waves}};
 }
 export interface SpatialNode {x:number;w:WaveState}
 /** Непрерывные узлы интегральной кривой; двойной узел только на разрыве. */
 export function analyticNodes(plan:Pick<AnalyticPlan,'diagnostics'|'initial'>,t:number,L:number):SpatialNode[] {
-  const active=plan.diagnostics.waves.filter(w=>w.born<t);
+  const active=analyticWavesAt(plan.diagnostics,t);
   const out:SpatialNode[]=[{x:0,w:active[0]?.left??plan.initial}];
   for(const w of active){
-    if(w.kind==='shock')out.push({x:pos(w,w.lo,t),w:w.left},{x:pos(w,w.lo,t),w:w.right});
-    else for(const p of w.nodes!)out.push({x:pos(w,p.xi,t),w:p.w});
+    if(w.kind==='shock')out.push({x:analyticPosition(w,w.lo,t),w:w.left},{x:analyticPosition(w,w.lo,t),w:w.right});
+    else for(const p of w.nodes!)out.push({x:analyticPosition(w,p.xi,t),w:p.w});
   }
   out.push({x:L,w:plan.initial});
   // Округление в момент касания; нулевая длина допустима.
@@ -235,7 +321,7 @@ export function analyticBoundaryIntegrals(plan:AnalyticPlan,mat:Material,t:numbe
     ub+=l.d*dt;ub3+=l.h*dt;
     const f=flux(mat,l.after);work+=(l.d*f[2]+l.h*f[3])*dt;
   }
-  for(const w of plan.diagnostics.waves)shockDiss+=w.dissipation*Math.max(0,t-w.born);
+  for(const w of plan.diagnostics.waves)shockDiss+=w.dissipation*Math.max(0,Math.min(t,w.end??t)-w.born);
   return {ub,ub3,work,shockDiss};
 }
 export function analyticBalances(plan:AnalyticPlan,mat:Material,t:number,L:number) {
