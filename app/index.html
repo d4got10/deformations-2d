@@ -19,6 +19,8 @@
       <aside id="s-controls"></aside>
       <section>
         <div id="s-busy" class="busy-badge" role="status" aria-live="polite" hidden><span class="spinner" aria-hidden="true"></span><span id="s-busy-text">Пересчёт…</span></div>
+        <div id="s-failure" role="alert" class="case-failure" hidden></div>
+        <button id="s-export" type="button" hidden>Скачать расчётный случай (.json)</button>
         <div class="scene-wrap">
           <canvas id="s-scene" class="strip" aria-label="Сечение материала в выбранный момент времени"></canvas>
         </div>

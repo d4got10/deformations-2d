@@ -450,7 +450,7 @@ function admissibleWave(c: Ctx, a: State, w: WaveOut, dir: 1 | -1, rel = 1e-7): 
   // Проверяется только волна, которая целиком одна ударная волна. У веера (в том числе составного
   // «веер + ударная») отдельные шаги — дискретизация пути, а не разрывы решения: шаг, перешагнувший
   // экстремум скорости, формально даёт D < 0 порядка шага, хотя после слияния всё допустимо.
-  if (w.pieces.length !== 1) return true;
+  if (w.pieces.length !== 1 && !c.continuousFans) return true;
   let cur = a;
   for (const pc of w.pieces) {
     if (pc.kind === 'shock') {
@@ -481,11 +481,13 @@ function solveWithFans(F: (e: number[], n: number[]) => number[], g: number[], f
     const e = newtonSolve((x) => F(x, n), x0, 1e-5);
     if (!e) return null;
     const n2 = e.map((x) => fanCount(x, fanStep));
-    if (n2.every((v, i) => v === n[i] || (e[i] >= 0 && !split))) return { e, n };
+    // Амплитуды были найдены именно с текущими n. Нельзя вернуть новые n2
+    // без повторного решения: центральные состояния тогда не совпадают.
+    if (pass === 2 || n2.every((v, i) => v === n[i] || (e[i] >= 0 && !split))) return { e, n };
     n = n2;
     x0 = e;
   }
-  return { e: x0, n };
+  return null;
 }
 
 /**
@@ -554,9 +556,11 @@ export function boundaryProblem(c: Ctx, a: State, d: number, fanStep: number, h 
     return res ? { fast: mirror(res.fast), slow: mirror(res.slow) } : null;
   }
   let split = false;
+  let splitMask = 3;
+  let rejectedGuess: number[] | undefined;
   const run = (e: number[], n: number[]) => {
-    const w1 = wave(c, a, 'fast', 1, e[0], n[0], split);
-    const w2 = wave(c, w1.behind, 'slow', 1, e[1], n[1], split);
+    const w1 = wave(c, a, 'fast', 1, e[0], n[0], split && !!(splitMask & 1));
+    const w2 = wave(c, w1.behind, 'slow', 1, e[1], n[1], split && !!(splitMask & 2));
     return { w1, w2 };
   };
   // линеаризация: Δv = −cf α rf − cs β rs = (d − v1, h − v3)
@@ -582,8 +586,9 @@ export function boundaryProblem(c: Ctx, a: State, d: number, fanStep: number, h 
     if (!q) return null;
     const { w1, w2 } = run(q.e, q.n);
     // при разбиении скачки — дискретизация составной волны: допуск соразмерен их величине
-    const rel = split ? 1e-2 : 1e-7;
+    const rel = split && !c.continuousFans ? 1e-2 : 1e-7;
     if (admissibleWave(c, a, w1, 1, rel) && admissibleWave(c, w1.behind, w2, 1, rel)) return q;
+    rejectedGuess = q.e;
     rejected = true;
     return null;
   };
@@ -634,7 +639,15 @@ export function boundaryProblem(c: Ctx, a: State, d: number, fanStep: number, h 
   if (!sol) {
     // невыпуклость: одна ударная волна недопустима — составная волна «ударная + веер»
     split = true;
-    sol = attempt();
+    if (c.continuousFans && rejectedGuess) {
+      for (const mask of [1, 2, 3]) {
+        splitMask = mask;
+        sol = okSol(solveFor([d,h], rejectedGuess));
+        if (sol) break;
+      }
+      splitMask = sol ? splitMask : 3;
+    }
+    if (!sol) sol = attempt();
   }
   if (!sol) return null;
   const { w1, w2 } = run(sol.e, sol.n);
@@ -647,11 +660,14 @@ export function boundaryProblem(c: Ctx, a: State, d: number, fanStep: number, h 
  */
 export function riemannProblem(c: Ctx, l: State, r: State, fanStep: number) {
   let split = false;
+  // Независимо выбираем составную ветвь каждого семейства.
+  let splitMask = 15;
+  let rejectedGuess: number[] | undefined;
   const run = (e: number[], n: number[]) => {
-    const LF = wave(c, l, 'fast', -1, e[0], n[0], split);
-    const LS = wave(c, LF.behind, 'slow', -1, e[1], n[1], split);
-    const RF = wave(c, r, 'fast', 1, e[3], n[3], split);
-    const RS = wave(c, RF.behind, 'slow', 1, e[2], n[2], split);
+    const LF = wave(c, l, 'fast', -1, e[0], n[0], split && !!(splitMask & (1 << 0)));
+    const LS = wave(c, LF.behind, 'slow', -1, e[1], n[1], split && !!(splitMask & (1 << 1)));
+    const RF = wave(c, r, 'fast', 1, e[3], n[3], split && !!(splitMask & (1 << 3)));
+    const RS = wave(c, RF.behind, 'slow', 1, e[2], n[2], split && !!(splitMask & (1 << 2)));
     return { LF, LS, RS, RF };
   };
   // линеаризация в среднем состоянии
@@ -669,10 +685,10 @@ export function riemannProblem(c: Ctx, l: State, r: State, fanStep: number) {
   const solveFor = (rr: State, guess: number[]) =>
     solveWithFans(
       (e, n) => {
-        const LF = wave(c, l, 'fast', -1, e[0], n[0], split);
-        const LS = wave(c, LF.behind, 'slow', -1, e[1], n[1], split);
-        const RF = wave(c, rr, 'fast', 1, e[3], n[3], split);
-        const RS = wave(c, RF.behind, 'slow', 1, e[2], n[2], split);
+        const LF = wave(c, l, 'fast', -1, e[0], n[0], split && !!(splitMask & (1 << 0)));
+        const LS = wave(c, LF.behind, 'slow', -1, e[1], n[1], split && !!(splitMask & (1 << 1)));
+        const RF = wave(c, rr, 'fast', 1, e[3], n[3], split && !!(splitMask & (1 << 3)));
+        const RS = wave(c, RF.behind, 'slow', 1, e[2], n[2], split && !!(splitMask & (1 << 2)));
         const a = LS.behind;
         const b = RS.behind;
         return [a.F[0] - b.F[0], a.F[1] - b.F[1], a.v[0] - b.v[0], a.v[1] - b.v[1]];
@@ -684,12 +700,15 @@ export function riemannProblem(c: Ctx, l: State, r: State, fanStep: number) {
   let rejected = false;
   const admissible = (q: { e: number[]; n: number[] } | null, rr: State) => {
     if (!q) return null;
-    const LF = wave(c, l, 'fast', -1, q.e[0], q.n[0], split);
-    const LS = wave(c, LF.behind, 'slow', -1, q.e[1], q.n[1], split);
-    const RF = wave(c, rr, 'fast', 1, q.e[3], q.n[3], split);
-    const RS = wave(c, RF.behind, 'slow', 1, q.e[2], q.n[2], split);
-    const rel = split ? 1e-2 : 1e-7;
+    const LF = wave(c, l, 'fast', -1, q.e[0], q.n[0], split && !!(splitMask & (1 << 0)));
+    const LS = wave(c, LF.behind, 'slow', -1, q.e[1], q.n[1], split && !!(splitMask & (1 << 1)));
+    const RF = wave(c, rr, 'fast', 1, q.e[3], q.n[3], split && !!(splitMask & (1 << 3)));
+    const RS = wave(c, RF.behind, 'slow', 1, q.e[2], q.n[2], split && !!(splitMask & (1 << 2)));
+    const rel = split && !c.continuousFans ? 1e-2 : 1e-7;
+    const delta = Math.hypot(LS.behind.F[0]-RS.behind.F[0], LS.behind.F[1]-RS.behind.F[1], LS.behind.v[0]-RS.behind.v[0], LS.behind.v[1]-RS.behind.v[1]);
+    if (c.continuousFans && !(delta < ACCEPT)) return null;
     if (admissibleWave(c, l, LF, -1, rel) && admissibleWave(c, LF.behind, LS, -1, rel) && admissibleWave(c, rr, RF, 1, rel) && admissibleWave(c, RF.behind, RS, 1, rel)) return q;
+    rejectedGuess = q.e;
     rejected = true;
     return null;
   };
@@ -716,7 +735,15 @@ export function riemannProblem(c: Ctx, l: State, r: State, fanStep: number) {
   if (!sol) {
     // невыпуклость: одна ударная волна недопустима — составная волна «ударная + веер»
     split = true;
-    sol = attempt();
+    if (c.continuousFans && rejectedGuess) {
+      for (const mask of [8, 1, 4, 2, 12, 3, 15]) {
+        splitMask = mask;
+        sol = admissible(solveFor(r, rejectedGuess), r);
+        if (sol) break;
+      }
+      splitMask = sol ? splitMask : 15;
+    }
+    if (!sol) sol = attempt();
   }
   if (!sol) return null;
   return run(sol.e, sol.n);

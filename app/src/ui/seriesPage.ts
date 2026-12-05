@@ -5,6 +5,7 @@
  */
 import { type FrontsFrame, type FrontsResult, type Segment, stateAt } from '../core/fronts.ts';
 import { type Pulse, type SeriesFrame, type SeriesProblem, type SeriesResult, boundaryMotion, cell } from '../core/fv1d.ts';
+import { caseReport, serializeCase, type CaseInput } from '../core/caseReport.ts';
 import { type HybridFrame, type HybridResult, hybridStateAt } from '../core/hybrid.ts';
 import { profileAt, solveImpact } from '../core/impact.ts';
 import { type Material, normalize } from '../core/material.ts';
@@ -135,6 +136,7 @@ const st = {
   ms: 0,
   computing: 0,
   error: '',
+  report: null as ReturnType<typeof caseReport> | null,
 };
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -453,7 +455,7 @@ function syncPlay() {
   const b = document.getElementById('s-play');
   if (b) b.textContent = st.playing ? 'Пауза' : 'Пуск';
   const t = document.getElementById('s-time') as HTMLInputElement | null;
-  if (t) t.value = String(st.t / st.tEnd);
+  if (t) t.value = String(st.tEnd > 0 ? st.t / st.tEnd : 0);
 }
 
 // ---------------------------------------------------------------- расчёт
@@ -501,13 +503,29 @@ function problem(): SeriesProblem {
 
 async function compute() {
   st.error = '';
+  st.report = null;
   const id = ++reqId;
   if (!st.computing) busySince = performance.now();
   st.computing = 0.001;
   renderStatus();
   const prob = problem();
+  const method = st.method;
+  const frontProb = { material: prob.material, F0: prob.F0, pulses: prob.pulses, tEnd: prob.tEnd, frames: FRONT_FRAMES, untilQuiet: st.untilQuiet, fanStep: st.fanStep };
+  const hybProb = hybridProblem(prob);
+  const match = fvMatch();
+  const input: CaseInput = { method, problem: method === 'fronts' ? frontProb : method === 'fv' ? prob : hybProb,
+    match: method === 'fv' ? match : undefined, materialInput: { ...st.material } };
+  const started = performance.now();
+  const fail = (message: string) => {
+    if (id !== reqId) return;
+    st.error = message;
+    st.computing = 0;
+    st.report = st.report ? { ...st.report, error: message } : caseReport(input, null, performance.now() - started, message);
+    renderStatus();
+  };
   const done = (res: SeriesResult, ms: number, fronts: FrontsResult | null = null, meta: FvMeta | null = null, hyb: HybridResult | null = null) => {
     if (id !== reqId) return;
+    st.report = caseReport(input, hyb ?? fronts ?? res, ms);
     st.res = res;
     st.fronts = fronts;
     st.hyb = hyb;
@@ -518,13 +536,13 @@ async function compute() {
     st.xtWin = null;
     profShared.win = null;
     st.xtPick = null;
-    st.t = Math.min(st.t, st.tEnd);
+    st.t = hyb?.failure ? st.tEnd : Math.min(st.t, st.tEnd);
+    if (hyb?.failure) { st.playing = false; syncPlay(); }
     st.ms = ms;
     st.computing = 0;
     autoMagnify();
     renderStatus();
-    renderStatic();
-    drawAll();
+    if (st.tEnd > 0) { renderStatic(); drawAll(); }
   };
   try {
     worker?.terminate();
@@ -536,41 +554,43 @@ async function compute() {
         st.computing = msg.f;
         renderStatus();
       } else if (msg.type === 'done') {
-        if (msg.method === 'fronts') done(framesFromFronts(msg.res), msg.ms, msg.res);
-        else if (msg.method === 'hybrid') done(framesFromHybrid(msg.res), msg.ms, null, null, msg.res);
-        else done(msg.res, msg.ms, null, msg.meta);
+        try {
+          if (msg.method === 'fronts') done(framesFromFronts(msg.res), msg.ms, msg.res);
+          else if (msg.method === 'hybrid') done(framesFromHybrid(msg.res), msg.ms, null, null, msg.res);
+          else done(msg.res, msg.ms, null, msg.meta);
+        } catch (err) { fail(err instanceof Error ? err.stack || err.message : String(err)); }
       }
       else {
-        st.error = msg.message;
-        st.computing = 0;
-        renderStatus();
+        fail(msg.message);
       }
     };
-    if (st.method === 'fronts') worker.postMessage({ id, method: 'fronts', prob: { material: prob.material, F0: prob.F0, pulses: prob.pulses, tEnd: prob.tEnd, frames: FRONT_FRAMES, untilQuiet: st.untilQuiet, fanStep: st.fanStep } });
-    else if (st.method === 'hybrid' || st.method === 'characteristics') worker.postMessage({ id, method: 'hybrid', prob: hybridProblem(prob) });
-    else worker.postMessage({ id, method: 'fv', prob, match: fvMatch() });
+    worker.onerror = (e) => fail(e.message || 'Ошибка фонового решателя');
+    if (method === 'fronts') worker.postMessage({ id, method: 'fronts', prob: frontProb });
+    else if (method === 'hybrid' || method === 'characteristics') worker.postMessage({ id, method: 'hybrid', prob: hybProb });
+    else worker.postMessage({ id, method: 'fv', prob, match });
   } catch {
     // запасной путь — в основном потоке
     const t0 = performance.now();
-    if (st.method === 'fronts') {
-      const { trackFronts } = await import('../core/fronts.ts');
-      const fr = trackFronts({ material: prob.material, F0: prob.F0, pulses: prob.pulses, tEnd: prob.tEnd, frames: FRONT_FRAMES, untilQuiet: st.untilQuiet, fanStep: st.fanStep });
-      done(framesFromFronts(fr), performance.now() - t0, fr);
-    } else if (st.method === 'hybrid' || st.method === 'characteristics') {
-      const { solveHybrid } = await import('../core/hybrid.ts');
-      const hr = solveHybrid(hybridProblem(prob));
-      done(framesFromHybrid(hr), performance.now() - t0, null, null, hr);
-    } else {
-      const match = fvMatch();
-      if (match) {
-        const { simulateMatched } = await import('../core/fvMatched.ts');
-        const m = simulateMatched(prob, match);
-        done(m.res, performance.now() - t0, null, { tEnd: m.tEnd, length: m.length, cellsPerL: m.cellsPerL, capped: m.capped });
+    try {
+      if (method === 'fronts') {
+        const { trackFronts } = await import('../core/fronts.ts');
+        const fr = trackFronts(frontProb);
+        done(framesFromFronts(fr), performance.now() - t0, fr);
+      } else if (method === 'hybrid' || method === 'characteristics') {
+        const { solveHybrid } = await import('../core/hybrid.ts');
+        const hr = solveHybrid(hybProb);
+        done(framesFromHybrid(hr), performance.now() - t0, null, null, hr);
       } else {
-        const { simulate } = await import('../core/fv1d.ts');
-        done(simulate(prob), performance.now() - t0);
+        if (match) {
+          const { simulateMatched } = await import('../core/fvMatched.ts');
+          const m = simulateMatched(prob, match);
+          done(m.res, performance.now() - t0, null, { tEnd: m.tEnd, length: m.length, cellsPerL: m.cellsPerL, capped: m.capped });
+        } else {
+          const { simulate } = await import('../core/fv1d.ts');
+          done(simulate(prob), performance.now() - t0);
+        }
       }
-    }
+    } catch (err) { fail(err instanceof Error ? err.stack || err.message : String(err)); }
   }
 }
 
@@ -603,11 +623,23 @@ function hybridProblem(prob: SeriesProblem) {
     length: st.method === 'characteristics' ? Math.max(1, 1.25 * prob.tEnd) : 1 };
 }
 
+/** Индекс первого кадра с временем ≥ t: последний шаг может быть укорочен при сбое. */
+function upperFrame(fr: { t: number }[], t: number) {
+  let lo = 0, hi = fr.length - 1;
+  while (lo < hi) {
+    const k = (lo + hi) >>> 1;
+    if (fr[k].t < t) lo = k + 1;
+    else hi = k;
+  }
+  return lo;
+}
+function nearestFrame<T extends { t: number }>(fr: T[], t: number): T {
+  const j = upperFrame(fr, t);
+  return j && t - fr[j-1].t < fr[j].t - t ? fr[j-1] : fr[j];
+}
 /** Кадр гибрида, ближайший к моменту t. */
 function hybFrameAt(t: number): HybridFrame {
-  const fr = st.hyb!.frames;
-  const k = Math.max(0, Math.min(fr.length - 1, Math.round((t / st.hyb!.tEnd) * (fr.length - 1))));
-  return fr[k];
+  return nearestFrame(st.hyb!.frames, t);
 }
 
 /** Значения (p − p0, s − s0, v1, v3) кусочно-линейного профиля кадра в точке x → out. */
@@ -672,11 +704,9 @@ const iwB = new Float64Array(4);
  */
 function hybInterp(t: number) {
   const fr = st.hyb!.frames;
-  const n = fr.length;
-  const pos = Math.max(0, Math.min(n - 1, (t / st.hyb!.tEnd) * (n - 1)));
-  const k = Math.min(n - 2, Math.floor(pos));
-  const f0 = fr[k];
-  const f1 = fr[k + 1];
+  const j = upperFrame(fr, t);
+  const f0 = fr[Math.max(0, j - 1)];
+  const f1 = fr[j];
   const tt = Math.max(f0.t, Math.min(f1.t, t));
   const w = f1.t > f0.t ? (tt - f0.t) / (f1.t - f0.t) : 0;
   const tau0 = tt - f0.t;
@@ -844,6 +874,12 @@ function autoMagnify() {
 
 function renderStatus() {
   const box = $('s-status');
+  const notice = $('s-failure');
+  const errorText = st.error || (!st.computing && st.hyb?.failure ? st.hyb.warnings.at(-1) || 'Расчёт остановлен' : '');
+  notice.hidden = !errorText;
+  notice.textContent = errorText;
+  $('s-export').hidden = !st.report || !!st.computing;
+  document.querySelector('#page-series section')?.classList.toggle('no-solution', !st.computing && (!!st.error || st.tEnd <= 0));
   box.innerHTML = '';
   const add = (cls: string, text: string) => {
     const d = document.createElement('div');
@@ -857,6 +893,7 @@ function renderStatus() {
   const r = st.res;
   const fr = st.fronts;
   const hy = st.hyb;
+  if (st.error) return;
   if (r && hy && !st.computing) {
     const numDiss = hy.work - hy.energyGain - hy.shockDissipation;
     const char = hy.smoothMethod === 'characteristics';
@@ -869,10 +906,11 @@ function renderStatus() {
         `Кинематический баланс: p — ${hy.kinematicError.toExponential(1)}, s — ${hy.shearKinematicError.toExponential(1)}. Энергия: работа границы ${fmt(hy.work, 4)} = прирост энергии ${fmt(hy.energyGain, 4)} + диссипация на ударных волнах (2.45) ${fmt(hy.shockDissipation, 3)} + численная ${numDiss.toExponential(1)}.`,
     );
     if (char) {
-      add('info', `${hy.initialAnalyticUntil ? `Автомодельный профиль до t = ${fmt(hy.initialAnalyticUntil, 4)}` : 'Допустимый прямой автомодельный профиль не получен, расчёт на сетке с начала'}; характеристических граней: ${hy.characteristicFaces ?? 0}, запасной консервативный поток: ${hy.fallbackFaces ?? 0}. Простые волны не отслеживаются как разрывы. Отдано сетке физических фронтов: ${hy.untracked}. Горизонт: t = ${fmt(hy.tEnd, 4)}.`);
+      if (hy.failure) add('err', `НЕПОЛНЫЙ РАСЧЁТ: сохранён интервал 0 ≤ t ≤ ${hy.tEnd.toPrecision(8)}. После сбоя решение не вычислялось. Скачайте случай для анализа.`);
+      add('info', `${hy.initialAnalyticUntil ? `Автомодельный профиль до t = ${fmt(hy.initialAnalyticUntil, 4)}` : 'Допустимый прямой автомодельный профиль не получен, расчёт на сетке с начала'}; характеристических граней: ${hy.characteristicFaces ?? 0}, запасной консервативный поток: ${hy.fallbackFaces ?? 0}. Простые волны не отслеживаются как разрывы. Скачков ниже численного порога: ${hy.untracked}. Горизонт: t = ${fmt(hy.tEnd, 4)}.`);
       const rel = Math.abs(numDiss) / Math.max(Math.abs(hy.work), Math.abs(hy.energyGain), 1e-30);
-      add(rel > 0.05 ? 'warn' : 'info', `Относительный остаток энергетического баланса ${(100*rel).toFixed(2)} %. Он включает рассеяние на невыделенных фронтах и численную диссипацию. Для научной интерпретации проверяйте сходимость.`);
-      if (st.pulses.some(p => p.start + p.duration > hy.tEnd + 1e-12)) add('warn', 'Некоторые импульсы выходят за горизонт расчёта. Увеличьте T · c1/L, чтобы увидеть всю серию.');
+      add(rel > 0.05 ? 'warn' : 'info', `Относительный остаток энергетического баланса ${(100*rel).toFixed(2)} %. Он включает численную диссипацию и погрешность расчёта. Для научной интерпретации проверяйте сходимость.`);
+      if (!hy.failure && st.pulses.some(p => p.start + p.duration > hy.tEnd + 1e-12)) add('warn', 'Некоторые импульсы выходят за горизонт расчёта. Увеличьте T · c1/L, чтобы увидеть всю серию.');
     } else add(
       'info',
       'Узкий веер, который сетка всё равно не разрешила бы (уже численного размазывания, max(h/2, ½·h^⅔·t^⅓)), ведётся одним разрывом — на диаграмме тонкая линия; как только он становится шире, его ведёт сетка.' +
@@ -943,8 +981,7 @@ function fieldOf(F: Vec3, v: Vec3): number {
 /** Ближайший сохранённый кадр (для КО — единственный источник; для фронтов — для редких перерисовок). */
 function storedFrameAt(t: number) {
   const r = st.res!;
-  const k = Math.max(0, Math.min(r.frames.length - 1, Math.round((t / st.tEnd) * (r.frames.length - 1))));
-  return r.frames[k];
+  return nearestFrame(r.frames, t);
 }
 
 /**
@@ -1988,7 +2025,7 @@ function renderStatic() {
 }
 
 function drawAll() {
-  if (!st.res) return;
+  if (!st.res || st.tEnd <= 0 || st.error) return;
   drawStrip();
   drawXt();
   renderProfiles();
@@ -2009,6 +2046,17 @@ function loop(t: number) {
   requestAnimationFrame(loop);
 }
 
+$('s-export').addEventListener('click', () => {
+  if (!st.report) return;
+  const url = URL.createObjectURL(new Blob([serializeCase(st.report)], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `deformations-case-${st.report.input.method}-${st.report.createdAt.replace(/[:.]/g, '-')}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
 buildControls();
 setupXtZoom();
 compute();

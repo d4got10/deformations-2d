@@ -390,3 +390,7 @@ canvas.xt {
   opacity: 0.45;
   transition: opacity 0.2s;
 }
+
+.case-failure { padding: 12px; border-radius: 8px; background: var(--err-bg); color: var(--err-text); margin-bottom: 8px; overflow-wrap: anywhere; }
+#s-export { margin: 0 0 10px; max-width: 100%; }
+.no-solution > :not(#s-failure):not(#s-export):not(#s-status):not(#s-busy) { display: none; }

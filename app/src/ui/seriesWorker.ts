@@ -27,6 +27,6 @@ self.onmessage = (e: MessageEvent<Msg>) => {
       self.postMessage({ id, type: 'done', method: 'fv', res, meta, ms: performance.now() - t0 }, { transfer: res.frames.map((fr) => fr.U.buffer) });
     }
   } catch (err) {
-    self.postMessage({ id, type: 'error', message: (err as Error).message });
+    self.postMessage({ id, type: 'error', message: err instanceof Error ? err.stack || err.message : String(err) });
   }
 };
