@@ -21,7 +21,7 @@ describe('Причинная локализация области взаимо�
   });
   it('разрыв и веер: дальний фронт остаётся автомодельным, консервативное окно меньше полного отрезка',()=>{
     const F0:Vec3=[-.005,0,.001];
-    const p={material,F0,pulses:[{start:0,duration:.08,d:.002}],tEnd:.24,length:1.25,frames:61,cellsPerL:400,semianalytic:true};
+    const p={material,F0,pulses:[{start:0,duration:.08,d:.002}],tEnd:.24,length:1.25,frames:61,cellsPerL:400,semianalytic:true,interactionMode:'fixed' as const};
     const a=solveHybrid(p),b=solveHybrid({...p,globalInteraction:true}),w=a.interactionWindow!;
     expect(a.analytic?.interactionType).toBe('shock-fan');
     expect(a.failure).toBeUndefined();expect(b.failure).toBeUndefined();
@@ -46,7 +46,7 @@ describe('Причинная локализация области взаимо�
 describe('Взаимодействие непрерывных волн',()=>{
   it('два веера встречаются в локальной области, внешние волны остаются непрерывными/явными',()=>{
     const F0:Vec3=[0,0,0];
-    const p={material,F0,pulses:[{start:0,duration:.08,d:.002,h:.002}],tEnd:.19,length:1.25,frames:61,cellsPerL:400,semianalytic:true};
+    const p={material,F0,pulses:[{start:0,duration:.08,d:.002,h:.002}],tEnd:.19,length:1.25,frames:61,cellsPerL:400,semianalytic:true,interactionMode:'fixed' as const};
     const r=solveHybrid(p),a=r.analytic!,w=r.interactionWindow!;
     expect(a.interactionType).toBe('fan-fan');
     expect(a.fans).toBe(2);

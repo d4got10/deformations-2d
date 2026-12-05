@@ -61,7 +61,7 @@ for(const name of ['semianalytic','characteristics','hybrid','fronts','fv'] as c
     compare.push({method:name,ms,tEnd:r.frames.at(-1)!.t,steps:r.steps,cells:r.N,kin:r.kinematicError,kin3:r.shearKinematicError,
       energyResidual:r.work-r.energyGain,error:error(sample,reference,base.F0)});
   }else{
-    const {result:r,ms}=timed(()=>solveHybrid({...base,smoothMethod:name==='hybrid'?'fv':'characteristics',semianalytic:name==='semianalytic'}));
+    const {result:r,ms}=timed(()=>solveHybrid({...base,interactionMode:'fixed',smoothMethod:name==='hybrid'?'fv':'characteristics',semianalytic:name==='semianalytic'}));
     compare.push({method:name,...compact(r,ms),error:error(hSample(r,base.F0),reference,base.F0)});
   }
 }
@@ -69,7 +69,7 @@ const convergence=[];
 for(const [id,p] of [['shock-fan',shockFan],['fan-fan',fanFan]] as const){
   const runs=[];
   for(const density of [100,200,400,800]){
-    const {result:r,ms}=timed(()=>solveHybrid({...p,cellsPerL:density}));
+    const {result:r,ms}=timed(()=>solveHybrid({...p,interactionMode:'fixed',cellsPerL:density}));
     runs.push({density,r,ms});
   }
   const finest=runs.at(-1)!.r;
@@ -94,7 +94,7 @@ for(const [materialName,material] of [['1',normalize(MATERIAL_1)],['2',mat]] as 
 }
 // Более длинный сложный случай — даже если не решён, сохраняем всю диагностику.
 const long={...fanFan,tEnd:.5,cellsPerL:100,pulses:[{start:0,duration:.08,d:.002,h:.002},{start:.25,duration:.08,d:.002}]};
-const difficult=timed(()=>solveHybrid(long));
+const difficult=timed(()=>solveHybrid({...long,interactionMode:'fixed'}));
 writeFileSync(join(dir,'difficult-case.json'),serializeCase(caseReport({method:'semianalytic',problem:long,materialInput:MATERIAL_2},difficult.result,difficult.ms)));
 const results={schema:'deformations/semianalytic-study-1',reference:'uniaxial retarded-boundary exact compression; 800 cells/L numerical reference for smooth interactions',
   comparisonProblem:base,compare,convergence,sweep,difficult:compact(difficult.result,difficult.ms)};

@@ -204,7 +204,7 @@ try {
     if((await page.locator('#s-material').inputValue())!=='Материал 2 — демонстрационный (p0 = s0 = 0)')fail('демонстрация не выбрала материал');
     if((await page.locator('#s-method').inputValue())!=='semianalytic' || (await page.locator('#s-field').inputValue())!=='s')fail('не выбрано представление демонстрации');
     const demo=await page.evaluate(()=>({N:window.__series.hyb.N,tEnd:window.__series.tEnd,t:window.__series.t,playing:window.__series.playing,failure:window.__series.hyb.failure}));
-    if(demo.N!==25 || Math.abs(demo.tEnd-.19)>1e-12 || demo.playing || demo.failure)fail('демонстрация не воспроизвела проверенный расчёт');
+    if(demo.N!==22 || Math.abs(demo.tEnd-.19)>1e-12 || demo.playing || demo.failure)fail('демонстрация не воспроизвела проверенный расчёт');
     if(!(await page.locator('#s-regions-panel').isVisible()))fail('нет карты областей');
     if(!(await page.locator('#s-region-summary').innerText()).includes('Характеристический расчёт'))fail('нет пояснения численного окна');
     await page.locator('#s-regions').scrollIntoViewIfNeeded();

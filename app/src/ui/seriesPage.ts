@@ -6,13 +6,13 @@
 import { type FrontsFrame, type FrontsResult, type Segment, stateAt } from '../core/fronts.ts';
 import { type Pulse, type SeriesFrame, type SeriesProblem, type SeriesResult, boundaryMotion, cell } from '../core/fv1d.ts';
 import { caseReport, serializeCase, type CaseInput } from '../core/caseReport.ts';
-import { exteriorNodes } from '../core/interactionWindow.ts';
+import { exteriorNodes, windowAt } from '../core/interactionWindow.ts';
 import { analyticNodes, analyticWavesAt, analyticPosition } from '../core/semianalytic.ts';
 import { type HybridFrame, type HybridResult, type HybridEvent, hybridStateAt } from '../core/hybrid.ts';
 import { profileAt, solveImpact } from '../core/impact.ts';
 import { type Material, normalize } from '../core/material.ts';
 import { type Vec3, traction } from '../core/material1d.ts';
-import { calculationRegions, regionAt, regionSlice, frontPositions, REGION_NAMES, type RegionGeometry, type RegionKind } from '../core/calculationRegions.ts';
+import { calculationRegions, regionAt, numericPatchesAt, regionSlice, frontPositions, REGION_NAMES, type RegionGeometry, type RegionKind } from '../core/calculationRegions.ts';
 import { MATERIAL_1, MATERIAL_2, RESEARCH_DEMO } from '../core/presets.ts';
 import { fmt, lineChart } from './charts.ts';
 import { type PlotSeries, type SharedX, createProfilePlot } from './profilePlot.ts';
@@ -133,6 +133,7 @@ const st = {
   method: 'semianalytic' as 'semianalytic' | 'characteristics' | 'fronts' | 'hybrid' | 'fv',
   /** Гибрид: ячеек на L. */
   hybCells: 400,
+  interactionMode: 'dynamic' as 'dynamic'|'fixed',
   hyb: null as HybridResult | null,
   showFronts: true,
   /** Рисовать и слабые фронты (отражения при встречах), с яркостью по логарифму скачка. */
@@ -243,6 +244,8 @@ function buildControls() {
       st.hybCells=RESEARCH_DEMO.cellsPerL;
       st.fanStep=RESEARCH_DEMO.fanStep;
       st.method='semianalytic';
+      st.interactionMode='dynamic';
+      windowSel.value=st.interactionMode;
       st.untilQuiet=false;
       st.field='s';
       st.playing=false;
@@ -303,6 +306,12 @@ function buildControls() {
     schedule();
   });
   row(fsN, 'Метод', msel, 's-method');
+  const windowSel=document.createElement('select');
+  windowSel.add(new Option('растущая причинная область','dynamic'));
+  windowSel.add(new Option('фиксированный прямоугольник (сравнение)','fixed'));
+  windowSel.value=st.interactionMode;
+  windowSel.addEventListener('change',()=>{st.interactionMode=windowSel.value as typeof st.interactionMode;schedule();});
+  row(fsN,'Область',windowSel,'s-interaction-mode');
   const ql = document.createElement('label');
   ql.className = 'check';
   const qcb = document.createElement('input');
@@ -329,6 +338,7 @@ function buildControls() {
   function updateMethodControls() {
     const char = st.method === 'characteristics' || st.method === 'semianalytic';
     qcb.disabled = char;
+    windowSel.disabled=st.method!=='semianalytic';
     qcb.checked = !char && st.untilQuiet;
     tEndInput.disabled = !char && st.untilQuiet;
     characteristicHint.hidden = !char;
@@ -667,7 +677,7 @@ const HYB_MAX_CELLS = 2400;
 
 function hybridProblem(prob: SeriesProblem) {
   const char = st.method === 'characteristics' || st.method === 'semianalytic';
-  return { semianalytic: st.method === 'semianalytic', material: prob.material, F0: prob.F0, pulses: prob.pulses, tEnd: prob.tEnd, frames: HYB_FRAMES, cellsPerL: st.hybCells, maxCells: HYB_MAX_CELLS,
+  return { semianalytic: st.method === 'semianalytic', interactionMode:st.interactionMode, material: prob.material, F0: prob.F0, pulses: prob.pulses, tEnd: prob.tEnd, frames: HYB_FRAMES, cellsPerL: st.hybCells, maxCells: HYB_MAX_CELLS,
     untilQuiet: char ? false : st.untilQuiet, fanStep: st.fanStep,
     smoothMethod: char ? 'characteristics' as const : 'fv' as const,
     length: char ? Math.max(1, 1.25 * prob.tEnd) : 1 };
@@ -775,7 +785,7 @@ function hybInterp(t: number) {
   const tau0 = tt - f0.t;
   const tau1 = f1.t - tt;
   const { speeds, scale } = hybInfo();
-  const window=st.hyb!.interactionWindow;
+  const window=st.hyb!.componentWindows?undefined:windowAt(st.hyb!.dynamicWindows,st.hyb!.interactionWindow,tt);
   const outer=window&&tt>=window.t0?exteriorNodes(window,[st.F0[0],st.F0[2],0,0],tt,st.hyb!.xView):undefined;
   const outerFrame=(nodes:NonNullable<typeof outer>['left']):HybridFrame=>({
     t:tt,ub:0,ub3:0,xs:Float64Array.from(nodes.map(n=>n.x)),
@@ -783,11 +793,23 @@ function hybInterp(t: number) {
   });
   const lf=outer?.left.length?outerFrame(outer.left):undefined;
   const rf=outer?.right.length?outerFrame(outer.right):undefined;
+  const owners=st.hyb!.componentWindows?.map((c,i,all)=>{
+    const a=i?(all[i-1].window.end+c.window.start)/2:0;
+    const b=i+1<all.length?(c.window.end+all[i+1].window.start)/2:st.hyb!.xView;
+    const w=tt>=c.slabs[0].t0?windowAt(c.slabs,c.window,tt):undefined;
+    const ext=w?exteriorNodes(w,[st.F0[0],st.F0[2],0,0],tt,st.hyb!.xView):undefined;
+    const free=!w&&st.hyb!.analytic?analyticNodes({diagnostics:st.hyb!.analytic,initial:[st.F0[0],st.F0[2],0,0]},tt,st.hyb!.xView):undefined;
+    return {a,b,w,free:free?outerFrame(free):undefined,left:ext?.left.length?outerFrame(ext.left):undefined,right:ext?.right.length?outerFrame(ext.right):undefined};
+  });
   return {
     f0,
     f1,
     w,
     at(x: number, out: Float64Array) {
+      const owner=owners?.find(o=>x>=o.a&&x<=o.b);
+      if(owner?.free)return sampleW(owner.free,x,out,0);
+      if(owner?.left&&owner.w&&x<=owner.w.start)return sampleW(owner.left,x,out,0);
+      if(owner?.right&&owner.w&&x>=owner.w.end)return sampleW(owner.right,x,out,0);
       if(lf && window && x<=window.start)return sampleW(lf,x,out,0);
       if(rf && window && x>=window.end)return sampleW(rf,x,out,0);
       if (w < 1e-9 || w > 1 - 1e-9) return sampleW(w < 0.5 ? f0 : f1, x, out, 0);
@@ -990,9 +1012,15 @@ function renderStatus() {
       const win=hy.interactionWindow;
       if(win && hy.analytic?.reason!=='horizon'){
         const pct=100*(win.end-win.start)/hy.xView;
-        add('info',`Численное причинное окно [${fmt(win.start,5)}, ${fmt(win.end,5)}], ${pct.toFixed(1)}% отрезка. Независимых внешних волн: ${win.leftWaves.length+win.rightWaves.length}; верхняя граница скорости ${fmt(win.speedBound,4)}c1.`+
+        add('info',`Итоговое причинное окно [${fmt(win.start,5)}, ${fmt(win.end,5)}], ${pct.toFixed(1)}% отрезка. Независимых внешних волн: ${win.leftWaves.length+win.rightWaves.length}; верхняя граница скорости ${fmt(win.speedBound,4)}c1.`+
           (win.maxCutDeviation===undefined?'':` Макс. невязка следа искусственного среза: ${win.maxCutDeviation.toExponential(2)}.`));
       }
+      if(hy.componentWindows)add('info','Независимых причинных областей: '+hy.componentWindows.length+'. '+hy.componentWindows.map(c=>'['+fmt(c.window.start,5)+', '+fmt(c.window.end,5)+']').join('; ')+'.');
+      if(hy.multiAttempt?.failure)add('warn','Раздельный расчёт не принят: '+hy.multiAttempt.failure+'. Использовано единое причинное окно.');
+      const wc=hy.windowChecks;
+      if(wc&&hy.dynamicWindows?.length)add('info',
+        `Растущая область: ${hy.dynamicWindows.length} временных слоёв, расширений ${wc.expansions}, подхвачено физических разрывов ${wc.capturedFronts}. Ширина от ${fmt(wc.minWidth,5)} до ${fmt(wc.maxWidth,5)}; максимум ячеек ${wc.peakCells}, ячеек×шагов ${wc.cellUpdates}. Макс. невязка переноса ${wc.maxRemapResidual.toExponential(2)}.`);
+      if(wc?.recovery)add('info',`Восстановлена постоянная аналитическая область при t = ${fmt(wc.recovery.time,6)}; невязка следов ${wc.recovery.traceMismatch.toExponential(2)}, изменение энергии ${wc.recovery.energyChange.toExponential(2)}.`);
       const births=hy.birthChecks;
       if(births && births.scans){
         add(births.rejected?'warn':'info',`Диагностика рождения разрывов: сканирований ${births.scans}, сжимающихся пар ${births.compressionPairs}, кандидатов ${births.candidates}, выделено ${births.promoted}, отклонено ${births.rejected}. Особых пар ${births.singularPairs}.`+
@@ -1778,11 +1806,10 @@ function drawXt() {
         ctx.setLineDash([4,4]);ctx.beginPath();ctx.moveTo(xx,m.t);ctx.lineTo(xx,h-m.b);ctx.stroke();ctx.setLineDash([]);
         ctx.beginPath();ctx.arc(xx,yy,4,0,2*Math.PI);ctx.fill();ctx.stroke();
         const win=st.hyb.interactionWindow;
-        if(win && (win.leftCut || win.rightCut)){
+        if(win||st.hyb.dynamicWindows?.length){
           ctx.setLineDash([3,3]);
-          for(const x of [win.start,win.end]){
-            ctx.beginPath();ctx.moveTo(xx,Xv(x));ctx.lineTo(T(st.hyb.tEnd),Xv(x));ctx.stroke();
-          }
+          const g=getRegionGeometry();
+          if(g)drawWindowContours(ctx,g,T,Xv);
           ctx.setLineDash([]);
         }
       }
@@ -1876,6 +1903,19 @@ function getRegionGeometry(){
   return regionCache.geometry;
 }
 function regionColor(kind:RegionKind){return css('--region-'+kind);}
+function drawWindowContours(ctx:CanvasRenderingContext2D,g:RegionGeometry,T:(t:number)=>number,X:(x:number)=>number){
+  for(const side of ['x0','x1'] as const){
+    ctx.beginPath();
+    for(const id of new Set(g.numericPatches.map(n=>n.component))){
+      g.numericPatches.filter(n=>n.component===id).forEach((n,i)=>{
+        if(!i)ctx.moveTo(T(n.t0),X(n[side]));
+        else ctx.lineTo(T(n.t0),X(n[side]));
+        ctx.lineTo(T(n.t1),X(n[side]));
+      });
+    }
+    ctx.stroke();
+  }
+}
 function drawCalculationRegions(){
   const panel=$('s-regions-panel'),g=getRegionGeometry();
   panel.hidden=!g;
@@ -1897,16 +1937,22 @@ function drawCalculationRegions(){
       [T(p.t1),X(analyticPosition(a,a.hi,p.t1))],
       [T(p.t0),X(analyticPosition(a,a.hi,p.t0))],
     ];
+    ctx.save();
+    if(p.x0!==undefined||p.x1!==undefined){
+      const l=p.x0??0,r=p.x1??g.length;
+      ctx.beginPath();ctx.rect(m.l,X(r),pw,X(l)-X(r));ctx.clip();
+    }
     ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();
     ctx.fillStyle=regionColor('fan');ctx.fill();
-    ctx.strokeStyle=css('--text');ctx.globalAlpha=.55;ctx.lineWidth=.8;ctx.stroke();ctx.globalAlpha=1;
+    ctx.strokeStyle=css('--text');ctx.globalAlpha=.55;ctx.lineWidth=.8;ctx.stroke();ctx.globalAlpha=1;ctx.restore();
   }
   if(g.numeric){
-    const n=g.numeric,x=T(n.t0),y=X(n.x1),ww=T(n.t1)-x,hh=X(n.x0)-y;
-    ctx.fillStyle=regionColor('numeric');ctx.fillRect(x,y,ww,hh);
-    ctx.strokeStyle=css('--text');ctx.lineWidth=1.3;ctx.setLineDash([4,3]);ctx.strokeRect(x,y,ww,hh);ctx.setLineDash([]);
-    if(ww>90&&hh>28){
-      ctx.fillStyle=css('--text');ctx.font='600 11px system-ui';ctx.fillText('Численная область',x+6,y+15);
+    ctx.fillStyle=regionColor('numeric');
+    for(const n of g.numericPatches)ctx.fillRect(T(n.t0),X(n.x1),T(n.t1)-T(n.t0)+.5,X(n.x0)-X(n.x1));
+    ctx.strokeStyle=css('--text');ctx.lineWidth=1.3;ctx.setLineDash([4,3]);drawWindowContours(ctx,g,T,X);ctx.setLineDash([]);
+    const n=g.numericPatches.at(-1)!;
+    if(T(n.t1)-T(n.t0)>90&&X(n.x0)-X(n.x1)>28){
+      ctx.fillStyle=css('--text');ctx.font='600 11px system-ui';ctx.fillText('Численная область',T(n.t0)+6,X(n.x1)+15);
     }
   }
   // Только действительные отслеживаемые разрывы; края вееров и окна не фронты.
@@ -1957,7 +2003,7 @@ function drawCalculationRegions(){
   const total=(k:RegionKind)=>slice.filter(r=>r.kind===k).reduce((sum,r)=>sum+r.x1-r.x0,0);
   const pct=(k:RegionKind)=>(100*total(k)/g.length).toFixed(1)+'%';
   $('s-region-summary').textContent=`Доли всего расчётного отрезка: постоянные зоны — ${pct('constant')}; автомодельные веера — ${pct('fan')}; численная область — ${pct('numeric')}. `+
-    (g.numeric&&st.t>g.numeric.t0?`Характеристический расчёт от x = ${fmt(g.numeric.x0,5)} до ${fmt(g.numeric.x1,5)}.`:'Численная область сейчас не используется.');
+    (numericPatchesAt(g,st.t).length?'Характеристический расчёт: '+numericPatchesAt(g,st.t).map(n=>'['+fmt(n.x0,5)+', '+fmt(n.x1,5)+']').join('; ')+'.':'Численная область сейчас не используется.');
 }
 function setupRegionPick(){
   $('s-region-focus').addEventListener('click',()=>{

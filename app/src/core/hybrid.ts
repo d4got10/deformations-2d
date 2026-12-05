@@ -36,9 +36,10 @@ import { type Fam, type Segment, type State, boundaryProblem, riemannProblem, tr
 import { solveLinear } from './newton.ts';
 import { profileAt, solveImpact, type ImpactSolution } from './impact.ts';
 import { traceFace, type AcousticMatrix } from './characteristics.ts';
+import { recoverConstant, type ConstantRecovery } from './analyticRecovery.ts';
 import { scanShockBirth, splitConservedGrid, type BirthCandidate } from './shockBirth.ts';
-import { interactionWindow, exteriorNodes, exteriorIntegrals, type InteractionWindow } from './interactionWindow.ts';
-import { planAnalytic, analyticNodes, analyticWavesAt, analyticPosition, analyticAverage, analyticBalances, analyticBoundaryIntegrals, type AnalyticDiagnostics, type AnalyticPlan } from './semianalytic.ts';
+import { interactionWindow, dynamicWindowSchedule, independentComponents, profileIntegrals, exteriorNodes, exteriorTrace, exteriorIntegrals, type InteractionWindow, type WindowSlab, type IndependentComponent } from './interactionWindow.ts';
+import { planAnalytic, analyticNodes, analyticWavesAt, analyticPosition, analyticAverage, analyticBalances, analyticBoundaryIntegrals, type AnalyticDiagnostics, type AnalyticPlan, type AnalyticWave } from './semianalytic.ts';
 
 export interface HybridProblem {
   material: Material;
@@ -67,6 +68,11 @@ export interface HybridProblem {
   semianalytic?: boolean;
   /** Контрольный расчёт: отключить локализацию, не отключая аналитическую стадию. */
   globalInteraction?: boolean;
+  /** Сравнение фиксированного прямоугольника и растущего причинного окна. */
+  interactionMode?: 'dynamic'|'fixed';
+  disableRecovery?: boolean;
+  /** Контрольный вариант с единой огибающей даже для независимых конусов. */
+  disableMultipleWindows?: boolean;
   /** Контрольный вариант без автоматического выделения кандидатов на новый разрыв. */
   disableBirth?: boolean;
 }
@@ -117,6 +123,15 @@ export interface HybridResult {
   initialAnalyticUntil?: number;
   analytic?: AnalyticDiagnostics;
   interactionWindow?: InteractionWindow;
+  dynamicWindows?: WindowSlab[];
+  componentWindows?: {slabs:WindowSlab[];window:InteractionWindow}[];
+  multiAttempt?: {components:number;failure?:string};
+  /** Внутренние интегралы отдельной независимой подобласти для сборки общего решения. */
+  componentBalance?: {kin:number;kin3:number;energy:number;outKin:number;outKin3:number;outEnergy:number;
+    numericDissipation:number;captures:{wave:AnalyticWave;time:number}[]};
+  /** Работа численного этапа и консервативная перестройка областей. */
+  windowChecks?: { expansions:number; capturedFronts:number; cellUpdates:number; peakCells:number; minWidth:number;
+    maxWidth:number; maxRemapResidual:number; recovery?: ConstantRecovery & {time:number;energyChange:number} };
   birthChecks?: { scans:number; compressionPairs:number; singularPairs:number; candidates:number; promoted:number; rejected:number;
     minPredictedCrossing?:number; last?:BirthCandidate };
   /** Диагностика только принятых шагов характеристического сопровождения фронтов. */
@@ -217,9 +232,22 @@ const toState = (w: V4): State => ({ F: [w[0], w[1]], v: [w[2], w[3]] });
 const fromState = (s: State): V4 => [s.F[0], s.F[1], s.v[0], s.v[1]];
 const minmod = (a: number, b: number) => (a * b <= 0 ? 0 : Math.abs(a) < Math.abs(b) ? a : b);
 
+interface ComponentContext {plan:AnalyticPlan;slabs:WindowSlab[]}
 export function solveHybrid(prob: HybridProblem, onProgress?: (fraction: number) => void): HybridResult {
   // Гладкие волны могут взаимодействовать, даже когда выделенные фронты разошлись.
   // Для характеристического режима не используем дорогой пробный расчёт вееров разрывами.
+  if(prob.semianalytic&&prob.interactionMode!=='fixed'&&!prob.globalInteraction&&!prob.disableMultipleWindows){
+    const L=prob.length??1,plan=planAnalytic(prob,L),h=1/(prob.cellsPerL??400);
+    const components=independentComponents(plan,prob.material,prob.pulses,L,prob.tEnd,3*h,h);
+    if(components.length>1){
+      const solved=solveIndependent(prob,L,plan,components,onProgress);
+      if(solved.result)return solved.result;
+      const fallback=run(prob,L,prob.tEnd,onProgress,undefined,plan);
+      fallback.multiAttempt={components:components.length,failure:solved.error??'Независимые подобласти не прошли контроль сборки'};
+      return fallback;
+    }
+    return run(prob,L,prob.tEnd,onProgress,undefined,plan);
+  }
   if (prob.semianalytic || prob.smoothMethod === 'characteristics' || !prob.untilQuiet) return run(prob, prob.length ?? 1, prob.tEnd, onProgress);
   // те же отрезок и время, что у метода фронтов «до затухания» (грубый шаг веера — нужны лишь размеры)
   const fr = trackFronts({ material: prob.material, F0: prob.F0, pulses: prob.pulses, tEnd: prob.tEnd, frames: 2, untilQuiet: true, maxTime: prob.maxTime, fanStep: Math.max(prob.fanStep ?? 0, 1e-3) });
@@ -230,23 +258,149 @@ export function solveHybrid(prob: HybridProblem, onProgress?: (fraction: number)
   return res;
 }
 
-function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fraction: number) => void): HybridResult {
+/** Сборка только пространственно раздельных до горизонта причинных конусов.
+ *  При любой нестыковке используем единый расчёт, а не теряем разрывы. */
+function solveIndependent(prob:HybridProblem,L:number,plan:AnalyticPlan,components:IndependentComponent[],
+  onProgress?: (fraction:number)=>void):{result?:HybridResult;error?:string}{
+  const T=prob.tEnd,t0=plan.diagnostics.until,U0:V4=[prob.F0[0],prob.F0[2],0,0];
+  const rr:HybridResult[]=[];
+  for(let i=0;i<components.length;i++){
+    const c=components[i],seed=c.seeds[0];
+    const localPlan:AnalyticPlan={...plan,diagnostics:{...plan.diagnostics,until:seed.t,x:seed.x}};
+    const r=run(prob,L,T,f=>onProgress?.((i+f)/components.length),{plan:localPlan,slabs:c.slabs});
+    if(r.failure||r.tEnd<T-1e-12||!r.interactionWindow||!r.componentBalance)
+      return {error:'Подобласть '+(i+1)+': '+(r.failure?.reason??'неполный расчёт')};
+    rr.push(r);
+  }
+  const wins=rr.map(r=>r.interactionWindow!);
+  const cuts=[0,...wins.slice(1).map((w,i)=>(w.start+wins[i].end)/2),L];
+  const frames:HybridFrame[]=[];
+  const vec=(s:State)=>[s.F[0]-U0[0],s.F[1]-U0[1],...s.v];
+  const normDiff=(a:number[],b:number[])=>Math.hypot(...a.map((v,k)=>v-b[k]));
+  const nF=Math.max(2,prob.frames);
+  // Кадры могут содержать дополнительную точку начала каждого компонента.
+  // Сохраняем общую регулярную шкалу и точный момент первой встречи.
+  const times=[...new Set([...Array.from({length:nF},(_,i)=>T*i/(nF-1)),t0])].sort((a,b)=>a-b);
+  for(const t of times){
+    if(t<=t0+1e-13){
+      const nodes=analyticNodes(plan,t,L),b=analyticBoundaryIntegrals(plan,prob.material,t);
+      frames.push({t,ub:b.ub,ub3:b.ub3,xs:Float64Array.from(nodes.map(n=>n.x)),
+        W:Float32Array.from(nodes.flatMap(n=>[n.w[0]-U0[0],n.w[1]-U0[1],n.w[2],n.w[3]])),
+        fronts:analyticWavesAt(plan.diagnostics,t).filter(w=>w.kind==='shock').map(w=>({x:analyticPosition(w,w.lo,t),G:w.lo,fam:w.fam,kind:'shock',sonic:w.sonic}))});
+      continue;
+    }
+    const fs=rr.map(r=>r.frames.find(f=>Math.abs(f.t-t)<1e-12));
+    if(fs.some(f=>!f))return {error:'Не совпала временная шкала подобластей'};
+    const xs:number[]=[],W:number[]=[],fronts:HybridFrame['fronts']=[];
+    for(let i=0;i<rr.length;i++){
+      let f=fs[i]!;const a=cuts[i],b=cuts[i+1];
+      // Свободная экстраполяция ВНЕ собственной подобласти может
+      // пересекаться с чужим конусом. Проверяем порядок в принадлежащей
+      // компоненту части; чужие узлы не участвуют в сборке.
+      if(f.xs.some((x,j)=>j>0&&x<f.xs[j-1]-1e-12)){
+        if(f.xs.some((x,j)=>j>0&&x<f.xs[j-1]-1e-12&&x<b&&f.xs[j-1]>a))
+          return {error:'Нарушен порядок узлов внутри подобласти'};
+        const order=Array.from(f.xs.keys()).sort((j,k)=>f.xs[j]-f.xs[k]);
+        f={...f,xs:Float64Array.from(order.map(j=>f.xs[j])),W:Float32Array.from(order.flatMap(j=>Array.from(f.W.slice(4*j,4*j+4))))};
+      }
+      if(i&&f.fronts.some(q=>Math.abs(q.x-a)<1e-11))return {error:'Физический разрыв на стыке подобластей'};
+      const left=vec(hybridStateAt(f,prob.F0,a,true)),right=vec(hybridStateAt(f,prob.F0,b));
+      if(i&&normDiff(W.slice(-4),left)>1e-8)return {error:'Не совпали аналитические следы между подобластями'};
+      if(!i){xs.push(a);W.push(...left);}
+      f.xs.forEach((x,j)=>{if(x>a&&x<b){xs.push(x);W.push(...f.W.slice(4*j,4*j+4));}});
+      xs.push(b);W.push(...right);
+      fronts.push(...f.fronts.filter(q=>q.x>=a&&(i===rr.length-1?q.x<=b:q.x<b)));
+    }
+    frames.push({t,ub:fs[0]!.ub,ub3:fs[0]!.ub3,xs:Float64Array.from(xs),W:Float32Array.from(W),fronts});
+  }
+  const segments:Segment[]=[];
+  for(let i=0;i<rr.length;i++)for(const q of rr[i].segments){
+    const dx=q.x1-q.x0,a=cuts[i],b=cuts[i+1];
+    if(Math.abs(dx)<1e-15){if(q.x0>=a&&q.x0<b)segments.push(q);continue;}
+    const f=Math.max(0,Math.min((a-q.x0)/dx,(b-q.x0)/dx));
+    const g=Math.min(1,Math.max((a-q.x0)/dx,(b-q.x0)/dx));
+    if(g>f)segments.push({...q,x0:q.x0+f*dx,x1:q.x0+g*dx,t0:q.t0+f*(q.t1-q.t0),t1:q.t0+g*(q.t1-q.t0)});
+  }
+  const totals={kin:0,kin3:0,energy:0};
+  const add=(q:typeof totals)=>{totals.kin+=q.kin;totals.kin3+=q.kin3;totals.energy+=q.energy;};
+  const capture=new Map<AnalyticWave,number>();
+  let diss=analyticBoundaryIntegrals(plan,prob.material,t0).shockDiss;
+  for(let i=0;i<rr.length;i++){
+    const b=rr[i].componentBalance!,w=wins[i],ext=exteriorNodes(w,U0,T,L);
+    add(b);
+    if(i===0&&w.start>0)add(profileIntegrals(ext.left,U0,prob.material,0,w.start));
+    const end=wins[i+1]?.start??L;
+    if(end>w.end)add(profileIntegrals(ext.right,U0,prob.material,w.end,end));
+    diss+=b.numericDissipation;
+    for(const c of b.captures){
+      if(capture.has(c.wave))return {error:'Разрыв захвачен двумя подобластями'};
+      capture.set(c.wave,c.time);
+    }
+  }
+  for(const w of analyticWavesAt(plan.diagnostics,t0))if(w.kind==='shock')
+    diss+=w.dissipation*Math.max(0,(capture.get(w)??T)-t0);
+  const last=rr.at(-1)!.componentBalance!,fr=frames.at(-1)!;
+  const kin=totals.kin+fr.ub+last.outKin,kin3=totals.kin3+fr.ub3+last.outKin3;
+  const work=rr[0].work,energyGain=totals.energy+last.outEnergy;
+  if(!Number.isFinite(work)||!Number.isFinite(energyGain)||Math.abs(work-energyGain-diss)>.05*Math.max(1e-20,Math.abs(work),Math.abs(energyGain),Math.abs(diss)))
+    return {error:'Не прошёл контроль энергетического баланса при сборке'};
+  if(![kin,kin3,diss,totals.energy].every(Number.isFinite)||Math.max(Math.abs(kin),Math.abs(kin3))>1e-7)
+    return {error:'Не прошёл контроль кинематического баланса при сборке'};
+  const sum=(f:(r:HybridResult)=>number)=>rr.reduce((q,r)=>q+f(r),0);
+  const max=(f:(r:HybridResult)=>number)=>Math.max(...rr.map(f));
+  const wc=rr.map(r=>r.windowChecks!),fc=rr.map(r=>r.frontChecks!);
+  const log=[...rr[0].log.filter(e=>e.t<t0),...rr.flatMap((r,i)=>r.log.filter(e=>e.t>=components[i].seeds[0].t&&e.x>=cuts[i]&&e.x<=cuts[i+1]))].sort((a,b)=>a.t-b.t);
+  const bc=rr.map(r=>r.birthChecks!);
+  return {result:{frames,segments,steps:sum(r=>r.steps),events:log.length,maxFronts:Math.max(...frames.map(f=>f.fronts.length)),
+    untracked:sum(r=>r.untracked),warnings:[...new Set(rr.flatMap(r=>r.warnings))],
+    kinematicError:kin,shearKinematicError:kin3,work:rr[0].work,energyGain:totals.energy+last.outEnergy,shockDissipation:diss,
+    tEnd:T,xView:L,N:sum(r=>r.N),cellsPerL:max(r=>r.cellsPerL),log,smoothMethod:'characteristics',
+    characteristicFaces:sum(r=>r.characteristicFaces??0),fallbackFaces:sum(r=>r.fallbackFaces??0),
+    initialAnalyticUntil:t0,analytic:plan.diagnostics,
+    dynamicWindows:rr.flatMap(r=>r.dynamicWindows??[]),
+    componentWindows:rr.map(r=>({slabs:r.dynamicWindows!,window:r.interactionWindow!})),multiAttempt:{components:rr.length},
+    windowChecks:{expansions:wc.reduce((s,c)=>s+c.expansions,0),capturedFronts:wc.reduce((s,c)=>s+c.capturedFronts,0),
+      cellUpdates:wc.reduce((s,c)=>s+c.cellUpdates,0),peakCells:wc.reduce((s,c)=>s+c.peakCells,0),
+      minWidth:Math.min(...wc.map(c=>c.minWidth)),maxWidth:Math.max(...wc.map(c=>c.maxWidth)),maxRemapResidual:Math.max(...wc.map(c=>c.maxRemapResidual))},
+    frontChecks:{fits:fc.reduce((s,c)=>s+c.fits,0),sonicFits:fc.reduce((s,c)=>s+c.sonicFits,0),
+      maxRHResidual:Math.max(...fc.map(c=>c.maxRHResidual)),maxSonicResidual:Math.max(...fc.map(c=>c.maxSonicResidual)),
+      minDissipationMargin:fc.some(c=>c.fits)?Math.min(...fc.filter(c=>c.fits).map(c=>c.minDissipationMargin)):0},
+    birthChecks:{scans:bc.reduce((s,c)=>s+c.scans,0),compressionPairs:bc.reduce((s,c)=>s+c.compressionPairs,0),singularPairs:bc.reduce((s,c)=>s+c.singularPairs,0),
+      candidates:bc.reduce((s,c)=>s+c.candidates,0),promoted:bc.reduce((s,c)=>s+c.promoted,0),rejected:bc.reduce((s,c)=>s+c.rejected,0)}
+  }};
+}
+
+function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:number)=>void,component?:ComponentContext,prepared?:AnalyticPlan):HybridResult {
   const mat = prob.material;
   const characteristic = prob.semianalytic || prob.smoothMethod === 'characteristics';
   let characteristicFaces = 0;
   const birthChecks:NonNullable<HybridResult['birthChecks']>={scans:0,compressionPairs:0,singularPairs:0,candidates:0,promoted:0,rejected:0};
   let initialExact: ImpactSolution | null = null;
   let initialAnalyticUntil = 0;
-  const analytic: AnalyticPlan | undefined = prob.semianalytic ? planAnalytic(prob,L) : undefined;
-  const window=analytic && !prob.globalInteraction ? interactionWindow(analytic,mat,prob.pulses,L,tEnd,3/(prob.cellsPerL??400)) : undefined;
-  const xMin=window?.start??0,xMax=window?.end??L,width=xMax-xMin;
-  const externalWaves=[...(window?.leftWaves??[]),...(window?.rightWaves??[])];
-  const local=!!(window?.leftCut||window?.rightCut);
+  const analytic: AnalyticPlan | undefined = component?.plan??prepared??(prob.semianalytic ? planAnalytic(prob,L) : undefined);
+  const pad=3/(prob.cellsPerL??400);
+  const finalWindow=component?.slabs.at(-1)?.window??(analytic && !prob.globalInteraction ? interactionWindow(analytic,mat,prob.pulses,L,tEnd,pad) : undefined);
+  const fixedWidth=(finalWindow?.end??L)-(finalWindow?.start??0);
+  // Сохраняем ту же номинальную сетку, что и у прямоугольного режима,
+  // чтобы эксперимент сравнивал геометрию, а не разрешение.
+  const plannedN=Math.max(8,Math.min(Math.round((prob.cellsPerL??400)*fixedWidth),prob.maxCells??Infinity));
+  const plannedH=fixedWidth/plannedN;
+  const schedule=component?.slabs??(analytic && finalWindow && prob.interactionMode!=='fixed'
+    ?dynamicWindowSchedule(analytic,mat,prob.pulses,L,tEnd,pad,plannedH):[]);
+  const envelope=schedule.at(-1)?.window??finalWindow;
+  const width=(envelope?.end??L)-(envelope?.start??0);
+  let slabIndex=0;
+  let window=schedule[0]?.window??finalWindow;
+  let xMin=window?.start??0,xMax=window?.end??L;
+  let externalWaves=[...new Set([...(window?.leftWaves??[]),...(window?.rightWaves??[])])];
+  let local=!!(window?.leftCut||window?.rightCut);
+  const windowChecks:NonNullable<HybridResult['windowChecks']>={expansions:0,capturedFronts:0,cellUpdates:0,peakCells:0,
+    minWidth:xMax-xMin,maxWidth:xMax-xMin,maxRemapResidual:0};
   let fallbackFaces = 0;
   const frontChecks = { fits: 0, sonicFits: 0, maxRHResidual: 0, maxSonicResidual: 0, minDissipationMargin: Infinity };
   const c = { m: mat, continuousFans: characteristic };
-  const N = Math.max(8, Math.min(Math.round((prob.cellsPerL ?? 400) * width), prob.maxCells ?? Infinity));
-  const h = width / N;
+  const N = Math.max(8,Math.min(Math.round((prob.cellsPerL??400)*width),prob.maxCells??Infinity));
+  const h = width/N;
   const cfl = prob.cfl ?? 0.4;
   const fanStep = prob.fanStep ?? 2.5e-4;
   const trackTol = prob.trackTol ?? 1e-9;
@@ -254,6 +408,8 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
   const s0 = prob.F0[2];
   const U0: V4 = [p0, s0, 0, 0];
   const warnings: string[] = [];
+  const captures:{wave:AnalyticWave;time:number}[]=[];
+  let numericDissipation=0;
 
   // ------------------------------------------------------------ материал
   const tb = new Float64Array(3);
@@ -983,8 +1139,8 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
       const vec=(w:V4)=>[w[0]-p0,w[1]-s0,w[2],w[3]];
       // На искусственных срезах сохранён аналитический след. Снаружи ни
       // одна волна не проецируется на расчётную сетку.
-      if(ext.left.length){W.splice(0,4,...vec(window!.leftCut!));xs.unshift(...ext.left.slice(0,-1).map(n=>n.x));W.unshift(...ext.left.slice(0,-1).flatMap(n=>vec(n.w)));}
-      if(ext.right.length){W.splice(W.length-4,4,...vec(window!.rightCut!));xs.push(...ext.right.slice(1).map(n=>n.x));W.push(...ext.right.slice(1).flatMap(n=>vec(n.w)));}
+      if(ext.left.length){W.splice(0,4,...vec(ext.left.at(-1)!.w));xs.unshift(...ext.left.slice(0,-1).map(n=>n.x));W.unshift(...ext.left.slice(0,-1).flatMap(n=>vec(n.w)));}
+      if(ext.right.length){W.splice(W.length-4,4,...vec(ext.right[0].w));xs.push(...ext.right.slice(1).map(n=>n.x));W.push(...ext.right.slice(1).flatMap(n=>vec(n.w)));}
       fs.push(...externalWaves.filter(w=>w.kind==='shock').map(w=>({x:analyticPosition(w,w.lo,t),G:w.lo,fam:w.fam,kind:'shock' as const,sonic:w.sonic})));
       fs.sort((a,b)=>a.x-b.x);
     }
@@ -993,7 +1149,7 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
 
   regions = [uniform(xMin, xMax, U0)];
   normalize(0);
-  const changes = [...new Set(prob.pulses.flatMap((p) => [p.start, p.start + p.duration]))].filter((x) => x >= 0 && x < tEnd).sort((a, b) => a - b);
+  const changes = component&&finalWindow!.start>1e-12?[]:[...new Set(prob.pulses.flatMap((p) => [p.start, p.start + p.duration]))].filter((x) => x >= 0 && x < tEnd).sort((a, b) => a - b);
   const applied = new Set<number>();
   let nextFrame = 0;
   let steps = 0;
@@ -1176,6 +1332,119 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
     onProgress?.(t/tEnd);
     handleEventsAt();
   };
+  // Расширение на временном слое: переносим интегралы новых ячеек из
+  // прежнего аналитического экстерьера. Старые средние копируются без
+  // интерполяции; каждый поглощённый физический разрыв сохраняется.
+  const growWindow=(next:InteractionWindow):boolean=>{
+    if(!window || !analytic)return false;
+    const old=window,oldA=xMin,oldB=xMax;
+    if(next.start>oldA+1e-12||next.end<oldB-1e-12)return false;
+    const same=next.start===oldA&&next.end===oldB;
+    if(same){next.maxCutDeviation=old.maxCutDeviation;window=next;return true;}
+    const ext=exteriorNodes(old,U0,t,L);
+    const nextExternal=[...new Set([...next.leftWaves,...next.rightWaves])];
+    const captured=externalWaves.filter(w=>!nextExternal.includes(w));
+    const sf=(w:import('./semianalytic.ts').AnalyticWave):HFront=>{
+      const x=analyticPosition(w,w.lo,t);
+      return {x,G:w.lo,fam:w.fam,m:mOf(w.fam,Math.sign(w.lo)),wm:[...w.left],wp:[...w.right],
+        kind:'shock',born:w.born,sonic:w.sonic,segX:w.x0,segT:w.born,segG:w.lo,px:x,pt:t};
+    };
+    const leftF=captured.filter(w=>w.kind==='shock'&&analyticPosition(w,w.lo,t)<oldA).map(sf).sort((a,b)=>a.x-b.x);
+    const rightF=captured.filter(w=>w.kind==='shock'&&analyticPosition(w,w.lo,t)>oldB).map(sf).sort((a,b)=>a.x-b.x);
+    if(leftF.length+rightF.length!==captured.filter(w=>w.kind==='shock').length ||
+       leftF.some(f=>f.x<next.start-1e-12)||rightF.some(f=>f.x>next.end+1e-12))return false;
+    // Не допускаем расширения через неаналитический участок или отсутствие
+    // прежнего экстерьера: из него и берутся все входящие средние.
+    if((next.start<oldA&&!ext.left.length)||(next.end>oldB&&!ext.right.length))return false;
+    const totals=(r:Region):V4=>{
+      if(r.passive)return [...r.Q];
+      const q:V4=[0,0,0,0];
+      for(let j=0;j<r.n;j++)for(let k=0;k<4;k++)q[k]+=(r.xs[j+1]-r.xs[j])*r.U[4*j+k];
+      return q;
+    };
+    const sum=(rs:Region[])=>rs.reduce((q,r)=>{const z=totals(r);return q.map((v,k)=>v+z[k]) as V4;},[0,0,0,0] as V4);
+    const oldQ=sum(regions);
+    const make=(a:number,b:number,nodes:import('./semianalytic.ts').SpatialNode[],wl:V4,wr:V4):Region=>{
+      const len=b-a;
+      if(len<=1e-14)return passive(wl,wr);
+      const n=Math.max(1,Math.ceil(len/h));
+      const xs=Float64Array.from({length:n+1},(_,j)=>a+j*len/n);
+      const U=new Float64Array(4*n);
+      for(let j=0;j<n;j++)U.set(analyticAverage(nodes,xs[j],xs[j+1]),4*j);
+      return {passive:false,wl,wr,Q:[0,0,0,0],n,xs,U};
+    };
+    const pack=(r:Region,a:number,b:number):{xs:number[];U:number[];zero:V4}=>{
+      if(!r.passive)return {xs:Array.from(r.xs),U:Array.from(r.U),zero:[0,0,0,0]};
+      if(b>a+1e-14)return {xs:[a,b],U:r.Q.map(v=>v/(b-a)),zero:[0,0,0,0]};
+      return {xs:[a],U:[],zero:[...r.Q]};
+    };
+    const joinRegion=(l:Region,r:Region,a:number,m:number,b:number):Region=>{
+      const A=pack(l,a,m),B=pack(r,m,b);
+      const xs=Float64Array.from([...A.xs,...B.xs.slice(1)]),U=Float64Array.from([...A.U,...B.U]);
+      const n=xs.length-1;
+      if(!n){const p=passive(l.wl,r.wr);p.Q=A.zero.map((v,k)=>v+B.zero[k]) as V4;return p;}
+      for(let k=0;k<4;k++){
+        U[k]+=A.zero[k]/(xs[1]-xs[0]);
+        U[4*(n-1)+k]+=B.zero[k]/(xs[n]-xs[n-1]);
+      }
+      return {passive:false,wl:l.wl,wr:r.wr,Q:[0,0,0,0],n,xs,U};
+    };
+    const added:V4=[0,0,0,0];
+    const add=(a:number,b:number,nodes:import('./semianalytic.ts').SpatialNode[])=>{
+      if(b>a){const q=analyticAverage(nodes,a,b);for(let k=0;k<4;k++)added[k]+=(b-a)*q[k];}
+    };
+    // Расширяем левый край, включая ранее внешние разрывы в список
+    // движущихся физических границ, а не превращая их в сеточные ячейки.
+    if(next.start<oldA){
+      add(next.start,oldA,ext.left);
+      const extRegs:Region[]=[];
+      const first=regions[0],firstR=fronts[0]?.x??oldB;
+      for(let j=0;j<=leftF.length;j++){
+        const a=j?leftF[j-1].x:next.start,b=j<leftF.length?leftF[j].x:oldA;
+        const wl=j?leftF[j-1].wp:exteriorTrace(next,t,'left')??ext.left[0].w;
+        const wr=j<leftF.length?leftF[j].wm:ext.left.at(-1)!.w;
+        extRegs.push(make(a,b,ext.left,wl,wr));
+      }
+      const last=extRegs.pop()!,a=leftF.at(-1)?.x??next.start;
+      extRegs.push(joinRegion(last,first,a,oldA,firstR));
+      regions.splice(0,1,...extRegs);
+      fronts.unshift(...leftF);
+    }
+    if(next.end>oldB){
+      add(oldB,next.end,ext.right);
+      const extRegs:Region[]=[];
+      const last=regions.at(-1)!,lastL=fronts.at(-1)?.x??next.start;
+      for(let j=0;j<=rightF.length;j++){
+        const a=j?rightF[j-1].x:oldB,b=j<rightF.length?rightF[j].x:next.end;
+        const wl=j?rightF[j-1].wp:ext.right[0].w;
+        const wr=j<rightF.length?rightF[j].wm:exteriorTrace(next,t,'right')??U0;
+        extRegs.push(make(a,b,ext.right,wl,wr));
+      }
+      const first=extRegs.shift()!,b=rightF[0]?.x??next.end;
+      extRegs.unshift(joinRegion(last,first,lastL,oldB,b));
+      regions.splice(regions.length-1,1,...extRegs);
+      fronts.push(...rightF);
+    }
+    for(const w of captured){shockDiss+=w.dissipation*Math.max(0,t-analytic.diagnostics.until);if(w.kind==='shock')captures.push({wave:w,time:t});}
+    windowChecks.capturedFronts+=leftF.length+rightF.length;
+    next.maxCutDeviation=old.maxCutDeviation;
+    window=next;xMin=next.start;xMax=next.end;externalWaves=nextExternal;
+    local=!!(next.leftCut||next.rightCut);
+    for(let j=0;j<regions.length;j++)normalize(j);
+    const q=sum(regions),res=Math.hypot(...q.map((v,k)=>v-oldQ[k]-added[k]));
+    windowChecks.maxRemapResidual=Math.max(windowChecks.maxRemapResidual,res);
+    windowChecks.expansions++;windowChecks.minWidth=Math.min(windowChecks.minWidth,xMax-xMin);
+    windowChecks.maxWidth=Math.max(windowChecks.maxWidth,xMax-xMin);
+    maxFronts=Math.max(maxFronts,fronts.length+externalWaves.filter(w=>w.kind==='shock').length);
+    return res<1e-10*Math.max(1,Math.hypot(...q))&&regions.length===fronts.length+1;
+  };
+  const advanceWindow=()=>{
+    while(slabIndex+1<schedule.length&&t>=schedule[slabIndex].t1-1e-13){
+      const next=schedule[slabIndex+1].window;
+      if(!growWindow(next)){stopAt('front','Не удалось консервативно расширить причинную область',xMin);return;}
+      slabIndex++;
+    }
+  };
   if (prob.semianalytic) {
     const a = analytic!;
     const tt = a.diagnostics.until;
@@ -1214,6 +1483,7 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
         events++;
       }
       const active=analyticWavesAt(a.diagnostics,t);
+      for(const w of active)if(w.kind==='shock'&&!externalWaves.includes(w))captures.push({wave:w,time:t});
       for(const w of a.diagnostics.waves.filter(w=>w.kind==='shock' && w.end!==undefined && w.end<t)){
         segments.push({x0:w.x0,t0:w.born,x1:analyticPosition(w,w.lo,w.end!),t1:w.end!,
           fam:w.fam,kind:'shock',strength:Math.hypot(w.left[0]-w.right[0],w.left[1]-w.right[1])});
@@ -1292,6 +1562,56 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
       return; // один новый узел события за принятый шаг
     }
   };
+  // Возврат к аналитическому постоянному состоянию. Консервативное
+  // усреднение допускается лишь при совпадении следов, отсутствии
+  // фронтов и новых воздействий и доказанном отсутствии пересечения
+  // внешних волновых пакетов со срезами до конечного горизонта.
+  const tryRecover=():boolean=>{
+    if(component||!prob.semianalytic||prob.interactionMode==='fixed'||prob.disableRecovery||failure||!analytic||!window||fronts.length||regions.length!==1||tEnd-t<1e-12)return false;
+    if(changes.some(b=>b>=t-1e-12&&!applied.has(b)))return false;
+    const r=regions[0];if(r.passive)return false;
+    // Все исходные внешние линии/веера должны остаться снаружи
+    // восстановленной области. Их пересечения между собой также
+    // не должны требовать ещё одного численного окна.
+    if(schedule.slice(slabIndex+1).some(s=>s.window.start<xMin-1e-12||s.window.end>xMax+1e-12)){
+      // Расширение конуса само по себе не физическое событие.
+      // Проверяем отдельно изменение состава внешних пакетов.
+      if(schedule.slice(slabIndex+1).some(s=>externalWaves.some(w=>![...s.window.leftWaves,...s.window.rightWaves].includes(w))))return false;
+    }
+    for(const w of externalWaves){
+      const lo=Math.min(analyticPosition(w,w.lo,t),analyticPosition(w,w.lo,tEnd));
+      const hi=Math.max(analyticPosition(w,w.hi,t),analyticPosition(w,w.hi,tEnd));
+      if(lo<=1e-12||hi>=L-1e-12||!(hi<xMin-1e-12||lo>xMax+1e-12))return false;
+    }
+    // Не удаляем область, если ожидается другая встреча в экстерьере.
+    const ordered=[...externalWaves].sort((a,b)=>analyticPosition(a,a.lo,t)-analyticPosition(b,b.lo,t));
+    for(let i=0;i+1<ordered.length;i++){
+      const l=ordered[i],q=ordered[i+1];
+      if(l.hi>q.lo&&analyticPosition(l,l.hi,tEnd)>=analyticPosition(q,q.lo,tEnd))return false;
+    }
+    const traces:V4[]=[];
+    const left=exteriorTrace(window,t,'left'),right=exteriorTrace(window,t,'right');
+    if(left)traces.push(left,exteriorTrace(window,tEnd,'left')!);
+    if(right)traces.push(right,exteriorTrace(window,tEnd,'right')!);else traces.push(U0);
+    const rec=recoverConstant(r.xs,r.U,traces);
+    if(!rec)return false;
+    if(xMin===0&&Math.hypot(rec.state[2]-dCur,rec.state[3]-hCur)>1e-13)return false;
+    let oldE=0;
+    for(let j=0;j<r.n;j++)oldE+=(r.xs[j+1]-r.xs[j])*E(Array.from(r.U.subarray(4*j,4*j+4)) as V4);
+    const energyChange=(xMax-xMin)*E(rec.state)-oldE;
+    if(Math.abs(energyChange)>1e-12*Math.max(1e-20,Math.abs(oldE)))return false;
+    windowChecks.recovery={...rec,time:t,energyChange};
+    regions=[uniform(xMin,xMax,rec.state)];
+    const power=exactFlux(xMin===0?rec.state:exteriorNodes(window,U0,t,L).left[0].w);
+    const advance=(tt:number)=>{const dt=tt-t;ub+=dCur*dt;ub3+=hCur*dt;work+=dt*(dCur*power[2]+hCur*power[3]);t=tt;};
+    while(nextFrame<nF){
+      const tt=frameTime(nextFrame);
+      if(tt>=t-1e-13){advance(Math.max(t,tt));snapshot();}
+      nextFrame++;
+    }
+    advance(tEnd);
+    return true;
+  };
   let restructureT = -1, restructureCount = 0;
   while (!failure && t < tEnd - 1e-13 && steps < maxSteps) {
     // наклоны, скорость звука, активная часть каждой области
@@ -1331,7 +1651,7 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
     }
     let dt = (cfl * h) / cmax;
     const tFrame = frameTime(nextFrame);
-    for (const b of [...changes.filter((x) => !applied.has(x)), tFrame, tEnd]) if (b > t + 1e-13 && t + dt > b) dt = b - t;
+    for (const b of [...changes.filter((x) => !applied.has(x)), tFrame, tEnd, schedule[slabIndex]?.t1??tEnd]) if (b > t + 1e-13 && t + dt > b) dt = b - t;
 
     // предиктор Хэнкока и решение на фронтах; если встреча раньше — шаг укорачивается
     let tries = 0;
@@ -1466,6 +1786,21 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
     // потоки и обновление
     const d = dCur;
     const hs = hCur;
+    const cutFlux=(side:'left'|'right'):V4|undefined=>{
+      if(!window)return undefined;
+      const trace=exteriorTrace(window,t,side);
+      if(!trace)return undefined;
+      if(!window.variableCuts)return exactFlux(trace);
+      // На срезе внутри веера состояние меняется во времени. Используем
+      // один физический поток, интегрированный по принятому шагу.
+      const q:V4=[0,0,0,0];
+      for(const [u,weight] of [[.5-Math.sqrt(3/5)/2,5/18],[.5,4/9],[.5+Math.sqrt(3/5)/2,5/18]]){
+        const f=exactFlux(exteriorTrace(window,t+u*dt,side)!);
+        for(let k=0;k<4;k++)q[k]+=weight*f[k];
+      }
+      return q;
+    };
+    const leftFlux=cutFlux('left'),rightFlux=cutFlux('right');
     for (let i = 0; i < regions.length; i++) {
       const r = regions[i];
       if (r.passive) continue;
@@ -1515,7 +1850,7 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
         const c0 = 0.5 * (r.xs[0] + r.xs[1]);
         for (let k = 0; k < 4; k++) fr[k] = P[k] + S[k] * (0 - c0);
         if(window?.leftCut){
-          flux.set(exactFlux(window.leftCut),0);
+          flux.set(leftFlux!,0);
           const w=window.leftWaves[0]?.left??window.leftCut,f=exactFlux(w);
           work+=dt*(d*f[2]+hs*f[3]);
         }else{
@@ -1531,7 +1866,7 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
       // правая стенка
       if (i === regions.length - 1) {
         if (na >= n && window?.rightCut){
-          flux.set(exactFlux(window.rightCut),4*n);
+          flux.set(rightFlux!,4*n);
         } else if (na >= n) {
           // свободный выход: поток по среднему в последнем объёме (экстраполяция наклона здесь неустойчива)
           for (let k = 0; k < 4; k++) fl[k] = P[4 * (n - 1) + k];
@@ -1568,7 +1903,7 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
       let fl: V4;
       if (i === 0) {
         if(window?.leftCut){
-          r.wl=[...window.leftCut];fl=exactFlux(r.wl);
+          r.wl=[...exteriorTrace(window,t,'left')!];fl=leftFlux!;
           const w=window.leftWaves[0]?.left??window.leftCut,f=exactFlux(w);
           work+=dt*(d*f[2]+hs*f[3]);
         }else{
@@ -1581,7 +1916,7 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
         fl = ff.map((v, k) => v - f.G * f.wp[k]) as V4;
       }
       let fr: V4;
-      if (i === regions.length - 1) fr = exactFlux(window?.rightCut??r.wr);
+      if (i === regions.length - 1) fr = rightFlux??exactFlux(r.wr);
       else {
         const f = fronts[i];
         const ff = exactFlux(f.wm);
@@ -1598,7 +1933,8 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
       Tq(behind[0], behind[1], tB, 0);
       const pw = (T: number[], w: V4) => T[0] * w[2] + T[1] * w[3];
       const sg = f.G > 0 ? 1 : -1;
-      shockDiss += dt * (sg * (pw(tA, ahead) - pw(tB, behind)) + Math.abs(f.G) * (E(ahead) - E(behind)));
+      const dd=dt*(sg*(pw(tA,ahead)-pw(tB,behind))+Math.abs(f.G)*(E(ahead)-E(behind)));
+      shockDiss+=dd;numericDissipation+=dd;
     }
     for (const f of fronts) f.x += dt * f.G;
     // пассивные области между фронтами получают состояния с фронтов
@@ -1614,18 +1950,22 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
     ub += d * dt;
     ub3 += hs * dt;
     t += dt;
+    const activeCells=regions.reduce((sum,r)=>sum+(r.passive?0:r.n),0);
+    windowChecks.cellUpdates+=activeCells;windowChecks.peakCells=Math.max(windowChecks.peakCells,activeCells);
     if(local && window){
       const check=(r:Region,right:boolean,w:V4)=>{
         const q=endValue(r,right);
         window.maxCutDeviation=Math.max(window.maxCutDeviation??0,Math.hypot(...q.map((v,k)=>v-w[k])));
       };
-      if(window.leftCut)check(regions[0],false,window.leftCut);
-      if(window.rightCut)check(regions.at(-1)!,true,window.rightCut);
+      if(window.leftCut)check(regions[0],false,exteriorTrace(window,t,'left')!);
+      if(window.rightCut)check(regions.at(-1)!,true,exteriorTrace(window,t,'right')!);
     }
     steps++;
     for (const f of fronts) trackSeg(f);
-    handleEventsAt();
+    advanceWindow();
+    if(!failure)handleEventsAt();
     detectBirth();
+    if(tryRecover())break;
     if (t >= tFrame - 1e-12 && nextFrame < nF) {
       snapshot();
       nextFrame++;
@@ -1671,6 +2011,7 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
       en += (energy1d(mat, [r.U[o], 0, r.U[o + 1]]) - W0 + 0.5 * (r.U[o + 2] ** 2 + r.U[o + 3] ** 2)) * len;
     }
   });
+  const componentBalance=component?{kin,kin3,energy:en,outKin,outKin3,outEnergy,numericDissipation,captures}:undefined;
   if(local && window && steps>0){
     const e=exteriorIntegrals(window,U0,mat,t,L);
     kin+=e.kin;kin3+=e.kin3;en+=e.energy;shockDiss+=e.dissipation;
@@ -1705,6 +2046,9 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
     initialAnalyticUntil,
     analytic: analytic?.diagnostics,
     interactionWindow: window,
+    dynamicWindows: schedule.length ? schedule.slice(0,slabIndex+1).filter(s=>s.t0<(windowChecks.recovery?.time??t)).map(s=>({...s,t1:Math.min(windowChecks.recovery?.time??t,s.t1)})) : undefined,
+    windowChecks: prob.semianalytic ? windowChecks : undefined,
+    componentBalance,
     birthChecks: prob.semianalytic ? birthChecks : undefined,
     frontChecks: characteristic ? { ...frontChecks, minDissipationMargin: frontChecks.fits ? frontChecks.minDissipationMargin : 0 } : undefined,
   };

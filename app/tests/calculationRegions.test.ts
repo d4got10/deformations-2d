@@ -20,15 +20,16 @@ describe('Демонстрационный шаблон и расчётные о
     expect(result.analytic?.fans).toBe(2);
     expect(result.analytic?.discontinuities).toBe(3);
     expect(result.analytic?.until).toBeCloseTo(.17842015934566421,9);
-    expect(result.N).toBe(25);
-    expect(result.interactionWindow!.leftWaves.length+result.interactionWindow!.rightWaves.length).toBe(2);
+    expect(result.N).toBe(22);
+    expect(result.dynamicWindows?.length).toBe(4);
+    expect([...result.interactionWindow!.leftWaves,...result.interactionWindow!.rightWaves].filter(w=>w.kind==='shock').length).toBe(2);
     expect(result.segments.every(s=>s.kind==='shock')).toBe(true);
     expect(Math.abs(result.kinematicError)).toBeLessThan(2e-8);
     expect(Math.abs(result.shearKinematicError)).toBeLessThan(2e-8);
   });
   it('границы фановых областей и численного окна взяты из истории, а не из растра',()=>{
     const g=calculationRegions(result)!,a=result.analytic!,n=g.numeric!;
-    expect(g.fans).toHaveLength(2);
+    expect(g.fans.filter(p=>p.t1<=a.until)).toHaveLength(2);
     const fan=g.fans[0],t=(fan.t0+fan.t1)/2,x=analyticPosition(fan.wave,(fan.wave.lo+fan.wave.hi)/2,t);
     expect(regionAt(g,t,x)).toBe('fan');
     expect(regionAt(g,t,.9)).toBe('constant');
@@ -38,7 +39,8 @@ describe('Демонстрационный шаблон и расчётные о
     expect(regionAt(g,g.end,(n.x0+n.x1)/2)).toBe('numeric');
     expect(regionAt(g,g.end,.001)).toBe('constant');
     expect(regionAt(g,g.end,.9)).toBe('constant');
-    expect(g.fans.every(p=>p.t1<=n.t0)).toBe(true);
+    expect(g.numericPatches).toHaveLength(result.dynamicWindows!.length);
+    expect(g.fans.some(p=>p.t0>=n.t0&&p.x0!==undefined)).toBe(true);
   });
   it('сечения покрывают весь отрезок без щелей, численная доля равна размеру окна',()=>{
     const g=calculationRegions(result)!;
@@ -55,7 +57,7 @@ describe('Демонстрационный шаблон и расчётные о
   it('продолжение внешнего веера после перехода остаётся аналитическим',()=>{
     // Искусственная геометрическая фикстура: веер целиком слева от среза.
     const wave={...result.analytic!.waves.find(w=>w.kind==='fan')!,born:0,x0:0,lo:.5,hi:.6,end:undefined};
-    const g=calculationRegions({...result,tEnd:.3,analytic:{...result.analytic!,until:.2,waves:[wave]},
+    const g=calculationRegions({...result,tEnd:.3,dynamicWindows:undefined,analytic:{...result.analytic!,until:.2,waves:[wave]},
       interactionWindow:{...result.interactionWindow!,start:.3,end:.4,t0:.2,leftWaves:[wave],rightWaves:[]},segments:[]})!;
     expect(g.fans).toHaveLength(2);
     expect(regionAt(g,.25,.1375)).toBe('fan');
@@ -63,7 +65,7 @@ describe('Демонстрационный шаблон и расчётные о
     expect(regionAt(g,.25,.75)).toBe('constant');
   });
   it('при глобальном переходе не подписывает сеточные веера как аналитические',()=>{
-    const g=calculationRegions({...result,interactionWindow:undefined})!;
+    const g=calculationRegions({...result,dynamicWindows:undefined,interactionWindow:undefined})!;
     expect(g.numeric?.x0).toBe(0);expect(g.numeric?.x1).toBe(result.xView);
     expect(regionAt(g,g.end,.9)).toBe('numeric');
     expect(calculationRegions({...result,analytic:undefined})).toBeNull();
