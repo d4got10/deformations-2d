@@ -4,8 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Разномодульная среда: удары и волны</title>
-    <script type="module" crossorigin src="./assets/index-CcmlLLOn.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-48-08mtw.css">
+    <script type="module" crossorigin src="./assets/index-CiMp_o6K.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-BBP0fbrR.css">
   </head>
   <body>
     <header>
@@ -20,6 +20,8 @@
       <aside id="s-controls"></aside>
       <section>
         <div id="s-busy" class="busy-badge" role="status" aria-live="polite" hidden><span class="spinner" aria-hidden="true"></span><span id="s-busy-text">Пересчёт…</span></div>
+        <div id="s-failure" role="alert" class="case-failure" hidden></div>
+        <button id="s-export" type="button" hidden>Скачать расчётный случай (.json)</button>
         <div class="scene-wrap">
           <canvas id="s-scene" class="strip" aria-label="Сечение материала в выбранный момент времени"></canvas>
         </div>
