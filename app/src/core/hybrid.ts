@@ -1565,6 +1565,14 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
     ub += d * dt;
     ub3 += hs * dt;
     t += dt;
+    if(local && window){
+      const check=(r:Region,right:boolean,w:V4)=>{
+        const q=endValue(r,right);
+        window.maxCutDeviation=Math.max(window.maxCutDeviation??0,Math.hypot(...q.map((v,k)=>v-w[k])));
+      };
+      if(window.leftCut)check(regions[0],false,window.leftCut);
+      if(window.rightCut)check(regions.at(-1)!,true,window.rightCut);
+    }
     steps++;
     for (const f of fronts) trackSeg(f);
     handleEventsAt();

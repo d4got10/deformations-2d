@@ -20,6 +20,8 @@ export interface InteractionWindow {
   rightWaves: AnalyticWave[];
   /** Причины расширения окна — не численные события внутри вееров. */
   expansions: number;
+  /** Невязка численного следа постоянного среза (не заменяет проверку сходимости). */
+  maxCutDeviation?: number;
 }
 export function materialSpeedBound(m:Material):number {
   // z=(p,s/√2), r=|z|. W=.5λp²+μr²+A p r+B p³/r.

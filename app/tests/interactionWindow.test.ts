@@ -42,3 +42,32 @@ describe('Причинная локализация области взаимо�
     expect(a.frontChecks!.maxRHResidual).toBeLessThan(1e-11);
   },30000);
 });
+
+describe('Взаимодействие непрерывных волн',()=>{
+  it('два веера встречаются в локальной области, внешние волны остаются непрерывными/явными',()=>{
+    const F0:Vec3=[0,0,0];
+    const p={material,F0,pulses:[{start:0,duration:.08,d:.002,h:.002}],tEnd:.19,length:1.25,frames:61,cellsPerL:400,semianalytic:true};
+    const r=solveHybrid(p),a=r.analytic!,w=r.interactionWindow!;
+    expect(a.interactionType).toBe('fan-fan');
+    expect(a.fans).toBe(2);
+    expect(r.failure).toBeUndefined();
+    expect(r.tEnd).toBeCloseTo(p.tEnd,12);
+    expect(w.leftCut).toBeDefined();expect(w.rightCut).toBeDefined();
+    expect(w.leftWaves.length+w.rightWaves.length).toBeGreaterThanOrEqual(2);
+    expect(r.N).toBeLessThan(40);
+    expect(r.frames.every(f=>f.xs.every((x,i)=>i===0||x>=f.xs[i-1]))).toBe(true);
+    expect(r.segments.every(s=>s.kind==='shock')).toBe(true);
+    const final=r.frames.at(-1)!;
+    const ext=exteriorNodes(w,[0,0,0,0],p.tEnd,p.length);
+    for(const nodes of [ext.left,ext.right])for(let i=1;i<nodes.length;i++){
+      const a=nodes[i-1],b=nodes[i];
+      if(b.x-a.x<1e-10)continue;
+      const q=hybridStateAt(final,F0,(a.x+b.x)/2);
+      expect(q.F[0]).toBeCloseTo((a.w[0]+b.w[0])/2,8);
+      expect(q.F[1]).toBeCloseTo((a.w[1]+b.w[1])/2,8);
+    }
+    expect(Math.abs(r.kinematicError)).toBeLessThan(2e-8);
+    expect(Math.abs(r.shearKinematicError)).toBeLessThan(2e-8);
+    expect(r.frontChecks!.maxRHResidual).toBeLessThan(1e-11);
+  },30000);
+});

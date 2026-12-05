@@ -6,6 +6,7 @@
 import { type FrontsFrame, type FrontsResult, type Segment, stateAt } from '../core/fronts.ts';
 import { type Pulse, type SeriesFrame, type SeriesProblem, type SeriesResult, boundaryMotion, cell } from '../core/fv1d.ts';
 import { caseReport, serializeCase, type CaseInput } from '../core/caseReport.ts';
+import { exteriorNodes } from '../core/interactionWindow.ts';
 import { analyticNodes, analyticWavesAt, analyticPosition } from '../core/semianalytic.ts';
 import { type HybridFrame, type HybridResult, type HybridEvent, hybridStateAt } from '../core/hybrid.ts';
 import { profileAt, solveImpact } from '../core/impact.ts';
@@ -300,7 +301,7 @@ function buildControls() {
     tEndInput.disabled = !char && st.untilQuiet;
     characteristicHint.hidden = !char;
     characteristicHint.textContent = st.method === 'semianalytic'
-      ? 'Полуаналитический прототип: независимые автомодельные волновые пакеты до первого взаимодействия, затем консервативный характеристический расчёт с выделением разрывов. Момент и причина перехода сохраняются в отчёте.'
+      ? 'Полуаналитический прототип: автомодельные пакеты, событийные встречи разрывов и локальная характеристическая область взаимодействия с выделением разрывов. Момент и причина перехода сохраняются в отчёте.'
       : 'Характеристический режим: фиксированное время, начальный автомодельный профиль, затем характеристики и явные разрывы.';
   }
   updateMethodControls();
@@ -734,11 +735,21 @@ function hybInterp(t: number) {
   const tau0 = tt - f0.t;
   const tau1 = f1.t - tt;
   const { speeds, scale } = hybInfo();
+  const window=st.hyb!.interactionWindow;
+  const outer=window&&tt>=window.t0?exteriorNodes(window,[st.F0[0],st.F0[2],0,0],tt,st.hyb!.xView):undefined;
+  const outerFrame=(nodes:NonNullable<typeof outer>['left']):HybridFrame=>({
+    t:tt,ub:0,ub3:0,xs:Float64Array.from(nodes.map(n=>n.x)),
+    W:Float32Array.from(nodes.flatMap(n=>[n.w[0]-st.F0[0],n.w[1]-st.F0[2],n.w[2],n.w[3]])),fronts:[]
+  });
+  const lf=outer?.left.length?outerFrame(outer.left):undefined;
+  const rf=outer?.right.length?outerFrame(outer.right):undefined;
   return {
     f0,
     f1,
     w,
     at(x: number, out: Float64Array) {
+      if(lf && window && x<=window.start)return sampleW(lf,x,out,0);
+      if(rf && window && x>=window.end)return sampleW(rf,x,out,0);
       if (w < 1e-9 || w > 1 - 1e-9) return sampleW(w < 0.5 ? f0 : f1, x, out, 0);
       let best = Infinity;
       for (const c of speeds) {
@@ -930,11 +941,17 @@ function renderStatus() {
     if (char) {
       if (hy.analytic) {
         const a = hy.analytic;
-        const why = {horizon:'достигнут горизонт без взаимодействия',interaction:'первая встреча независимых волн', 'boundary-solver':'не удалось построить допустимый автомодельный пакет',outflow:'достигнута правая граница'}[a.reason];
+        const why = {horizon:'достигнут горизонт без взаимодействия',interaction:'встреча, требующая неавтомодельного продолжения', 'boundary-solver':'не удалось построить допустимый автомодельный пакет',outflow:'достигнута правая граница'}[a.reason];
         add(a.reason === 'boundary-solver' ? 'warn' : 'info',
           `Полуаналитический метод (прототип): до t = ${fmt(a.until, 6)} без сеточных шагов; пакетов ${a.launches}, непрерывных вееров ${a.fans}, физических разрывов ${a.discontinuities}; встреч ${a.interactions}, отражений ${a.reflections}. ${why}. `+
-          (a.reason === 'horizon' ? 'Весь интервал рассчитан автомодельно.' : `Переход при x = ${fmt(a.x, 6)} к общему характеристическому решателю. Локализация расчёта после пересечения пакетов пока не реализована.`) +
+          (a.reason === 'horizon' ? 'Весь интервал рассчитан событийно без сеточных шагов.' : `Переход при x = ${fmt(a.x, 6)} к характеристическому решателю${a.interactionType ? ' ('+a.interactionType+')' : ''}.`) +
           ` Макс. невязка на автомодельных разрывах: ${a.maxRHResidual.toExponential(2)}.`);
+      }
+      const win=hy.interactionWindow;
+      if(win && hy.analytic?.reason!=='horizon'){
+        const pct=100*(win.end-win.start)/hy.xView;
+        add('info',`Численное причинное окно [${fmt(win.start,5)}, ${fmt(win.end,5)}], ${pct.toFixed(1)}% отрезка. Независимых внешних волн: ${win.leftWaves.length+win.rightWaves.length}; верхняя граница скорости ${fmt(win.speedBound,4)}c1.`+
+          (win.maxCutDeviation===undefined?'':` Макс. невязка следа искусственного среза: ${win.maxCutDeviation.toExponential(2)}.`));
       }
       if (hy.failure) add('err', `НЕПОЛНЫЙ РАСЧЁТ: сохранён интервал 0 ≤ t ≤ ${hy.tEnd.toPrecision(8)}. После сбоя решение не вычислялось. Скачайте случай для анализа.`);
       add('info', `${hy.initialAnalyticUntil ? `Автомодельные профили до t = ${fmt(hy.initialAnalyticUntil, 4)}` : 'Допустимый прямой автомодельный профиль не получен, расчёт на сетке с начала'}; характеристических граней: ${hy.characteristicFaces ?? 0}, запасной консервативный поток: ${hy.fallbackFaces ?? 0}. Простые волны не отслеживаются как разрывы. Скачков ниже численного порога: ${hy.untracked}. Горизонт: t = ${fmt(hy.tEnd, 4)}.`);
@@ -1715,6 +1732,14 @@ function drawXt() {
         const a=st.hyb.analytic;const xx=T(a.until),yy=Xv(a.x);
         ctx.setLineDash([4,4]);ctx.beginPath();ctx.moveTo(xx,m.t);ctx.lineTo(xx,h-m.b);ctx.stroke();ctx.setLineDash([]);
         ctx.beginPath();ctx.arc(xx,yy,4,0,2*Math.PI);ctx.fill();ctx.stroke();
+        const win=st.hyb.interactionWindow;
+        if(win && (win.leftCut || win.rightCut)){
+          ctx.setLineDash([3,3]);
+          for(const x of [win.start,win.end]){
+            ctx.beginPath();ctx.moveTo(xx,Xv(x));ctx.lineTo(T(st.hyb.tEnd),Xv(x));ctx.stroke();
+          }
+          ctx.setLineDash([]);
+        }
       }
       for (const e of st.hyb.log.filter(e=>e.type==='restructure')) {
         const xx=T(e.t), yy=Xv(e.x);
