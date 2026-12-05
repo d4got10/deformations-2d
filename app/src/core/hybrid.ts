@@ -36,6 +36,7 @@ import { type Fam, type Segment, type State, boundaryProblem, riemannProblem, tr
 import { solveLinear } from './newton.ts';
 import { profileAt, solveImpact, type ImpactSolution } from './impact.ts';
 import { traceFace, type AcousticMatrix } from './characteristics.ts';
+import { interactionWindow, exteriorNodes, exteriorIntegrals, type InteractionWindow } from './interactionWindow.ts';
 import { planAnalytic, analyticNodes, analyticWavesAt, analyticPosition, analyticAverage, analyticBalances, analyticBoundaryIntegrals, type AnalyticDiagnostics, type AnalyticPlan } from './semianalytic.ts';
 
 export interface HybridProblem {
@@ -63,6 +64,8 @@ export interface HybridProblem {
   smoothMethod?: 'fv' | 'characteristics';
   /** Сохранять независимо распространяющиеся автомодельные пакеты до их первой встречи. */
   semianalytic?: boolean;
+  /** Контрольный расчёт: отключить локализацию, не отключая аналитическую стадию. */
+  globalInteraction?: boolean;
 }
 
 /** Кадр: кусочно-линейное решение по узлам; на выделенном фронте два узла с одинаковым x. */
@@ -110,6 +113,7 @@ export interface HybridResult {
   /** До какого момента применялся допустимый автомодельный профиль, без сеточного размазывания. */
   initialAnalyticUntil?: number;
   analytic?: AnalyticDiagnostics;
+  interactionWindow?: InteractionWindow;
   /** Диагностика только принятых шагов характеристического сопровождения фронтов. */
   frontChecks?: { fits: number; sonicFits: number; maxRHResidual: number; maxSonicResidual: number; minDissipationMargin: number };
 }
@@ -227,12 +231,16 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
   let characteristicFaces = 0;
   let initialExact: ImpactSolution | null = null;
   let initialAnalyticUntil = 0;
-  let analytic: AnalyticPlan | undefined;
+  const analytic: AnalyticPlan | undefined = prob.semianalytic ? planAnalytic(prob,L) : undefined;
+  const window=analytic && !prob.globalInteraction ? interactionWindow(analytic,mat,prob.pulses,L,tEnd,3/(prob.cellsPerL??400)) : undefined;
+  const xMin=window?.start??0,xMax=window?.end??L,width=xMax-xMin;
+  const externalWaves=[...(window?.leftWaves??[]),...(window?.rightWaves??[])];
+  const local=!!(window?.leftCut||window?.rightCut);
   let fallbackFaces = 0;
   const frontChecks = { fits: 0, sonicFits: 0, maxRHResidual: 0, maxSonicResidual: 0, minDissipationMargin: Infinity };
   const c = { m: mat, continuousFans: characteristic };
-  const N = Math.max(8, Math.min(Math.round((prob.cellsPerL ?? 400) * L), prob.maxCells ?? Infinity));
-  const h = L / N;
+  const N = Math.max(8, Math.min(Math.round((prob.cellsPerL ?? 400) * width), prob.maxCells ?? Infinity));
+  const h = width / N;
   const cfl = prob.cfl ?? 0.4;
   const fanStep = prob.fanStep ?? 2.5e-4;
   const trackTol = prob.trackTol ?? 1e-9;
@@ -340,8 +348,8 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
     return r;
   };
   let regions: Region[] = [];
-  const leftWall = (i: number) => (i === 0 ? 0 : fronts[i - 1].x);
-  const rightWall = (i: number) => (i === fronts.length ? L : fronts[i].x);
+  const leftWall = (i: number) => (i === 0 ? xMin : fronts[i - 1].x);
+  const rightWall = (i: number) => (i === fronts.length ? xMax : fronts[i].x);
 
   /** Наклоны (minmod по соседям внутри области; у стенок — односторонние). */
   const slopesOf = (r: Region, S: Float64Array) => {
@@ -963,10 +971,21 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
       const cn = 0.5 * (r.xs[r.n - 1] + r.xs[r.n]);
       push(b, characteristic && i < fronts.length ? fronts[i].wm : [0, 1, 2, 3].map((k) => r.U[4 * (r.n - 1) + k] + scratchS[4 * (r.n - 1) + k] * (b - cn)));
     });
-    frames.push({ t, ub, ub3, xs: Float64Array.from(xs), W: Float32Array.from(W), fronts: fronts.map((f) => ({ x: f.x, G: f.G, fam: f.fam, kind: f.kind, sonic: f.sonic })) });
+    let fs:HybridFrame['fronts']=fronts.map((f)=>({x:f.x,G:f.G,fam:f.fam,kind:f.kind,sonic:f.sonic}));
+    if(local && analytic && t>=analytic.diagnostics.until){
+      const ext=exteriorNodes(window!,U0,t,L);
+      const vec=(w:V4)=>[w[0]-p0,w[1]-s0,w[2],w[3]];
+      // На искусственных срезах сохранён аналитический след. Снаружи ни
+      // одна волна не проецируется на расчётную сетку.
+      if(ext.left.length){W.splice(0,4,...vec(window!.leftCut!));xs.unshift(...ext.left.slice(0,-1).map(n=>n.x));W.unshift(...ext.left.slice(0,-1).flatMap(n=>vec(n.w)));}
+      if(ext.right.length){W.splice(W.length-4,4,...vec(window!.rightCut!));xs.push(...ext.right.slice(1).map(n=>n.x));W.push(...ext.right.slice(1).flatMap(n=>vec(n.w)));}
+      fs.push(...externalWaves.filter(w=>w.kind==='shock').map(w=>({x:analyticPosition(w,w.lo,t),G:w.lo,fam:w.fam,kind:'shock' as const,sonic:w.sonic})));
+      fs.sort((a,b)=>a.x-b.x);
+    }
+    frames.push({t,ub,ub3,xs:Float64Array.from(xs),W:Float32Array.from(W),fronts:fs});
   };
 
-  regions = [uniform(0, L, U0)];
+  regions = [uniform(xMin, xMax, U0)];
   normalize(0);
   const changes = [...new Set(prob.pulses.flatMap((p) => [p.start, p.start + p.duration]))].filter((x) => x >= 0 && x < tEnd).sort((a, b) => a - b);
   const applied = new Set<number>();
@@ -1042,12 +1061,14 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
           break;
         }
       }
-      if (fronts.length && fronts[0].G < 0 && fronts[0].x <= 1e-12 * Math.max(1, L)) {
+      if (fronts.length && fronts[0].G < 0 && fronts[0].x <= xMin+1e-12 * Math.max(1, L)) {
+        if(window?.leftCut){stopAt('front','Фронт достиг искусственного левого среза',xMin);return;}
         hit();
         if (failure) return;
         done = false;
       }
-      while (fronts.length && fronts.at(-1)!.x >= L - 1e-12 * L) {
+      while (fronts.length && fronts.at(-1)!.x >= xMax - 1e-12 * L) {
+        if(window?.rightCut){stopAt('front','Фронт достиг искусственного правого среза',xMax);return;}
         const i = fronts.length - 1;
         closeSeg(fronts[i]);
         fronts.pop();
@@ -1150,8 +1171,7 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
     handleEventsAt();
   };
   if (prob.semianalytic) {
-    analytic = planAnalytic(prob, L);
-    const a = analytic;
+    const a = analytic!;
     const tt = a.diagnostics.until;
     initialAnalyticUntil = tt;
     if (tt > 0) {
@@ -1192,7 +1212,7 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
         segments.push({x0:w.x0,t0:w.born,x1:analyticPosition(w,w.lo,w.end!),t1:w.end!,
           fam:w.fam,kind:'shock',strength:Math.hypot(w.left[0]-w.right[0],w.left[1]-w.right[1])});
       }
-      fronts=active.filter(w=>w.kind==='shock').map(w=>({
+      fronts=active.filter(w=>w.kind==='shock' && !externalWaves.includes(w)).map(w=>({
         x:Math.max(0,Math.min(L,analyticPosition(w,w.lo,t))),G:w.lo,fam:w.fam,m:mOf(w.fam,Math.sign(w.lo)),
         wm:[...w.left],wp:[...w.right],kind:'shock',born:w.born,sonic:w.sonic,
         segX:w.x0,segT:w.born,segG:w.lo,px:Math.max(0,Math.min(L,analyticPosition(w,w.lo,t))),pt:t
@@ -1205,7 +1225,7 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
         const l=leftWall(i),r=rightWall(i);
         if(r-l<0.5*h) {
           const q=analyticAverage(nodes,l,r);
-          const reg=passive(i>0?fronts[i-1].wp:last?.after??U0,i<fronts.length?fronts[i].wm:U0);
+          const reg=passive(i>0?fronts[i-1].wp:window?.leftCut??last?.after??U0,i<fronts.length?fronts[i].wm:window?.rightCut??U0);
           reg.Q=q.map(v=>v*(r-l)) as V4;
           return reg;
         }
@@ -1257,6 +1277,9 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
       }
     }
     for (const f of fronts) cmax = Math.max(cmax, Math.abs(f.G));
+    if(local && cmax>window!.speedBound*(1+1e-7)){
+      stopAt('front','Нарушена проверка границы скорости причинного окна',xMin);break;
+    }
     let dt = (cfl * h) / cmax;
     const tFrame = frameTime(nextFrame);
     for (const b of [...changes.filter((x) => !applied.has(x)), tFrame, tEnd]) if (b > t + 1e-13 && t + dt > b) dt = b - t;
@@ -1331,8 +1354,8 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
         const b = fronts[i + 1];
         if (a.G > b.G + 1e-12) tc = Math.min(tc, Math.max(0, b.x - a.x) / (a.G - b.G));
       }
-      if (fronts.length && fronts[0].G < 0) tc = Math.min(tc, fronts[0].x / -fronts[0].G);
-      if (fronts.length && fronts.at(-1)!.G > 0) tc = Math.min(tc, (L - fronts.at(-1)!.x) / fronts.at(-1)!.G);
+      if (fronts.length && fronts[0].G < 0) tc = Math.min(tc, (fronts[0].x-xMin) / -fronts[0].G);
+      if (fronts.length && fronts.at(-1)!.G > 0) tc = Math.min(tc, (xMax - fronts.at(-1)!.x) / fronts.at(-1)!.G);
       if (tc < dt - 1e-15 && tries < 2) {
         dt = Math.max(tc, 0);
         tries++;
@@ -1442,9 +1465,15 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
       if (i === 0) {
         const c0 = 0.5 * (r.xs[0] + r.xs[1]);
         for (let k = 0; k < 4; k++) fr[k] = P[k] + S[k] * (0 - c0);
-        const g: V4 = [fr[0], fr[1], 2 * d - fr[2], 2 * hs - fr[3]];
-        numFlux(g, 0, fr, 0, flux, 0, acm[i][0], acm[i][1], acm[i][2]);
-        work += dt * (d * flux[2] + hs * flux[3]);
+        if(window?.leftCut){
+          flux.set(exactFlux(window.leftCut),0);
+          const w=window.leftWaves[0]?.left??window.leftCut,f=exactFlux(w);
+          work+=dt*(d*f[2]+hs*f[3]);
+        }else{
+          const g:V4=[fr[0],fr[1],2*d-fr[2],2*hs-fr[3]];
+          numFlux(g,0,fr,0,flux,0,acm[i][0],acm[i][1],acm[i][2]);
+          work+=dt*(d*flux[2]+hs*flux[3]);
+        }
       } else {
         const f = fronts[i - 1];
         const ff = exactFlux(f.wp);
@@ -1452,7 +1481,9 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
       }
       // правая стенка
       if (i === regions.length - 1) {
-        if (na >= n) {
+        if (na >= n && window?.rightCut){
+          flux.set(exactFlux(window.rightCut),4*n);
+        } else if (na >= n) {
           // свободный выход: поток по среднему в последнем объёме (экстраполяция наклона здесь неустойчива)
           for (let k = 0; k < 4; k++) fl[k] = P[4 * (n - 1) + k];
           const ff = exactFlux(fl as unknown as V4);
@@ -1468,8 +1499,8 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
         for (let k = 0; k < 4; k++) flux[4 * n + k] = ff[k] - f.G * f.wm[k];
       }
       // новые длины: стенки-фронты сдвигаются
-      const a1 = i === 0 ? 0 : fronts[i - 1].x + dt * fronts[i - 1].G;
-      const b1 = i === regions.length - 1 ? L : fronts[i].x + dt * fronts[i].G;
+      const a1 = i === 0 ? xMin : fronts[i - 1].x + dt * fronts[i - 1].G;
+      const b1 = i === regions.length - 1 ? xMax : fronts[i].x + dt * fronts[i].G;
       const upto = i === regions.length - 1 && na < n ? na : n;
       for (let j = 0; j < upto; j++) {
         const lo = r.xs[j + 1] - r.xs[j];
@@ -1487,16 +1518,21 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
       if (!r.passive) continue;
       let fl: V4;
       if (i === 0) {
-        r.wl = boundaryState(r.wl, d, hs);
-        fl = exactFlux(r.wl);
-        work += dt * (d * fl[2] + hs * fl[3]);
+        if(window?.leftCut){
+          r.wl=[...window.leftCut];fl=exactFlux(r.wl);
+          const w=window.leftWaves[0]?.left??window.leftCut,f=exactFlux(w);
+          work+=dt*(d*f[2]+hs*f[3]);
+        }else{
+          r.wl=boundaryState(r.wl,d,hs);fl=exactFlux(r.wl);
+          work+=dt*(d*fl[2]+hs*fl[3]);
+        }
       } else {
         const f = fronts[i - 1];
         const ff = exactFlux(f.wp);
         fl = ff.map((v, k) => v - f.G * f.wp[k]) as V4;
       }
       let fr: V4;
-      if (i === regions.length - 1) fr = exactFlux(r.wr);
+      if (i === regions.length - 1) fr = exactFlux(window?.rightCut??r.wr);
       else {
         const f = fronts[i];
         const ff = exactFlux(f.wm);
@@ -1525,7 +1561,7 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
     }
     // фронты не должны перескочить друг друга из-за округления
     for (let i = 0; i + 1 < fronts.length; i++) if (fronts[i + 1].x < fronts[i].x) fronts[i + 1].x = fronts[i].x;
-    if (fronts.length && fronts[0].x < 0) fronts[0].x = 0;
+    if (fronts.length && fronts[0].x < xMin) fronts[0].x = xMin;
     ub += d * dt;
     ub3 += hs * dt;
     t += dt;
@@ -1543,6 +1579,10 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
     else warnings.push(`Достигнут предел числа шагов (${maxSteps}).`);
   }
   for (const f of fronts) closeSeg(f);
+  for(const w of externalWaves)if(w.kind==='shock'&&t>w.born){
+    segments.push({x0:w.x0,t0:w.born,x1:analyticPosition(w,w.lo,t),t1:t,fam:w.fam,kind:'shock',
+      strength:Math.hypot(w.left[0]-w.right[0],w.left[1]-w.right[1])});
+  }
   if (failure) {
     // Не создавать фиктивные кадры после неразрешённого события.
     if (frames.at(-1)!.t >= t - 1e-13) frames.pop();
@@ -1573,6 +1613,10 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
       en += (energy1d(mat, [r.U[o], 0, r.U[o + 1]]) - W0 + 0.5 * (r.U[o + 2] ** 2 + r.U[o + 3] ** 2)) * len;
     }
   });
+  if(local && window && steps>0){
+    const e=exteriorIntegrals(window,U0,mat,t,L);
+    kin+=e.kin;kin3+=e.kin3;en+=e.energy;shockDiss+=e.dissipation;
+  }
   if (analytic && steps===0 && t===analytic.diagnostics.until) {
     const b=analyticBalances(analytic,mat,t,L);
     kin=b.kinematicError-ub; kin3=b.shearKinematicError-ub3; en=b.energyGain;
@@ -1594,7 +1638,7 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
     shockDissipation: shockDiss,
     tEnd: t,
     xView: L,
-    cellsPerL: N / L,
+    cellsPerL: N / width,
     N,
     log,
     smoothMethod: characteristic ? 'characteristics' : 'fv',
@@ -1602,6 +1646,7 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
     fallbackFaces,
     initialAnalyticUntil,
     analytic: analytic?.diagnostics,
+    interactionWindow: window,
     frontChecks: characteristic ? { ...frontChecks, minDissipationMargin: frontChecks.fits ? frontChecks.minDissipationMargin : 0 } : undefined,
   };
 }
