@@ -37,6 +37,8 @@ try {
     if (!(await page.locator('#s-scene').isVisible())) fail('серия ударов не открылась при загрузке');
     await page.waitForFunction(() => window.__series?.hyb?.analytic && window.__series.computing === 0, null, { timeout: 60000 });
     if ((await page.locator('#s-method').inputValue()) !== 'semianalytic') fail('по умолчанию не выбран полуаналитический метод');
+    await page.selectOption('#s-material', 'Материал 2, ненапряжённая среда p0 = s0 = 0');
+    await page.waitForFunction(() => window.__series?.hyb?.analytic && window.__series.computing === 0 && window.__series.F0.every(v=>v===0), null, {timeout:60000});
     const analytic = await page.evaluate(() => ({ a: window.__series.hyb.analytic, steps: window.__series.hyb.steps }));
     if (analytic.a.reason !== 'horizon' || analytic.a.launches !== 6 || analytic.steps !== 0) fail('стандартная одноосная серия не рассчитана автомодельно');
     await page.screenshot({path: `${outDir}/series-semianalytic-${scheme}.png`, fullPage: false});
@@ -195,6 +197,23 @@ try {
     if (await page.locator('[role=tab], #page-impact, #page-load, #i-scene, #i-view-3d, #s-view-3d, #i-3d, #s-3d').count())
       fail('обнаружен удалённый интерфейс');
     if (await page.evaluate(() => typeof window.__impact !== 'undefined')) fail('инициализирована удалённая вкладка');
+
+    // Показательный шаблон: автоматическая согласованная настройка и карта областей.
+    await page.selectOption('#s-pulse-preset', 'Демонстрация метода: встреча двух непрерывных вееров');
+    await page.waitForFunction(() => window.__series.computing===0 && window.__series.hyb?.analytic?.interactionType==='fan-fan',null,{timeout:60000});
+    if((await page.locator('#s-material').inputValue())!=='Материал 2 — демонстрационный (p0 = s0 = 0)')fail('демонстрация не выбрала материал');
+    if((await page.locator('#s-method').inputValue())!=='semianalytic' || (await page.locator('#s-field').inputValue())!=='s')fail('не выбрано представление демонстрации');
+    const demo=await page.evaluate(()=>({N:window.__series.hyb.N,tEnd:window.__series.tEnd,t:window.__series.t,playing:window.__series.playing,failure:window.__series.hyb.failure}));
+    if(demo.N!==25 || Math.abs(demo.tEnd-.19)>1e-12 || demo.playing || demo.failure)fail('демонстрация не воспроизвела проверенный расчёт');
+    if(!(await page.locator('#s-regions-panel').isVisible()))fail('нет карты областей');
+    if(!(await page.locator('#s-region-summary').innerText()).includes('Характеристический расчёт'))fail('нет пояснения численного окна');
+    await page.locator('#s-regions').scrollIntoViewIfNeeded();
+    const rb=await page.locator('#s-regions').boundingBox();
+    await page.mouse.click(rb.x+52+(.185/.19)*(rb.width-66),rb.y+rb.height-32-(.11/.235)*(rb.height-48));
+    if(!(await page.locator('#s-region-pick').innerText()).includes('Характеристики'))fail('щелчок в численной области не определил метод');
+    await page.locator('#s-regions-panel').screenshot({path:`${outDir}/calculation-regions-${scheme}.png`});
+    await page.click('#s-region-focus');
+    if(!(await page.evaluate(()=>window.__series.xtWin?.t0>.1)))fail('приближение взаимодействия не сработало');
 
     // Мобильная ширина: нет горизонтальной прокрутки страницы.
     await page.setViewportSize({ width: 390, height: 900 });

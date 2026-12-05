@@ -12,7 +12,8 @@ import { type HybridFrame, type HybridResult, type HybridEvent, hybridStateAt } 
 import { profileAt, solveImpact } from '../core/impact.ts';
 import { type Material, normalize } from '../core/material.ts';
 import { type Vec3, traction } from '../core/material1d.ts';
-import { MATERIAL_1, MATERIAL_2 } from '../core/presets.ts';
+import { calculationRegions, regionAt, regionSlice, frontPositions, REGION_NAMES, type RegionGeometry, type RegionKind } from '../core/calculationRegions.ts';
+import { MATERIAL_1, MATERIAL_2, RESEARCH_DEMO } from '../core/presets.ts';
 import { fmt, lineChart } from './charts.ts';
 import { type PlotSeries, type SharedX, createProfilePlot } from './profilePlot.ts';
 
@@ -46,9 +47,11 @@ const MATERIALS: Record<string, { material: Material; F0: Vec3 }> = {
   'Материал 2, предварительное растяжение p0 = +0.001': { material: MATERIAL_2, F0: [0.001, 0, 0.001] },
   'Материал 2, ненапряжённая среда p0 = s0 = 0': { material: MATERIAL_2, F0: [0, 0, 0] },
   'Лаптева, Дудко, Рагозина (2022): λ = 19.8, μ = 26.9, ν = 15.3 ГПа, одноосная, ненапряжённая': { material: LDR_MATERIAL, F0: [0, 0, 0] },
+  [RESEARCH_DEMO.materialName]: { material: RESEARCH_DEMO.material, F0: RESEARCH_DEMO.F0 },
 };
 
 const PULSE_PRESETS: Record<string, Pulse[]> = {
+  [RESEARCH_DEMO.pulseName]: RESEARCH_DEMO.pulses,
   'Три одинаковых удара': [
     { start: 0, duration: 0.08, d: 0.002 },
     { start: 0.25, duration: 0.08, d: 0.002 },
@@ -181,6 +184,7 @@ function row(parent: HTMLElement, label: string, input: HTMLElement, id?: string
 let pulsesBox: HTMLElement;
 let matInputs: Record<string, HTMLInputElement> = {};
 let preInputs: HTMLInputElement[] = [];
+let pendingDemoView = false;
 
 function buildControls() {
   const c = $('s-controls');
@@ -190,14 +194,18 @@ function buildControls() {
   sel.style.width = '100%';
   for (const n of matNames) sel.add(new Option(n, n));
   sel.add(new Option('Свои параметры', 'custom'));
-  sel.addEventListener('change', () => {
-    if (sel.value === 'custom') return;
-    st.matName = sel.value;
-    st.material = { ...MATERIALS[sel.value].material };
-    st.F0 = [...MATERIALS[sel.value].F0] as Vec3;
+  function applyMaterial(name: string) {
+    sel.value = name;
+    st.matName = name;
+    st.material = { ...MATERIALS[name].material };
+    st.F0 = [...MATERIALS[name].F0] as Vec3;
     for (const [k, i] of Object.entries(matInputs)) i.value = String(st.material[k as keyof Material]);
     preInputs[0].value = String(st.F0[0]);
     preInputs[1].value = String(st.F0[2]);
+  }
+  sel.addEventListener('change', () => {
+    if (sel.value === 'custom') return;
+    applyMaterial(sel.value);
     schedule();
   });
   fsM.appendChild(sel);
@@ -229,11 +237,35 @@ function buildControls() {
   pre.addEventListener('change', () => {
     if (!pre.value) return;
     st.pulses = PULSE_PRESETS[pre.value].map((p) => ({ ...p }));
+    if (pre.value === RESEARCH_DEMO.pulseName) {
+      applyMaterial(RESEARCH_DEMO.materialName);
+      st.tBase=RESEARCH_DEMO.tEnd;
+      st.hybCells=RESEARCH_DEMO.cellsPerL;
+      st.fanStep=RESEARCH_DEMO.fanStep;
+      st.method='semianalytic';
+      st.untilQuiet=false;
+      st.field='s';
+      st.playing=false;
+      st.showFronts=st.weakFronts=true;
+      msel.value=st.method;
+      tEndInput.value=String(st.tBase);
+      hsel.value=String(st.hybCells);
+      fanSel.value=String(st.fanStep);
+      fsel.value=st.field;
+      fcb.checked=wcb.checked=true;
+      updateMethodControls();
+      syncPlay();
+      pendingDemoView=true;
+    }
     pre.value = '';
     renderPulses();
     schedule();
   });
   fsU.appendChild(pre);
+  const demoHint=document.createElement('p');
+  demoHint.className='hint';
+  demoHint.textContent='Демонстрация метода автоматически задаёт согласованный материал, косое воздействие, горизонт и показывает расчётные области в увеличенном масштабе.';
+  fsU.appendChild(demoHint);
   const hint = document.createElement('p');
   hint.className = 'hint';
   hint.textContent =
@@ -514,6 +546,7 @@ async function compute() {
   st.error = '';
   st.report = null;
   const id = ++reqId;
+  const demoView=pendingDemoView;pendingDemoView=false;
   if (!st.computing) busySince = performance.now();
   st.computing = 0.001;
   renderStatus();
@@ -546,12 +579,19 @@ async function compute() {
     profShared.win = null;
     st.xtPick = null;
     st.t = hyb?.failure ? st.tEnd : Math.min(st.t, st.tEnd);
+    if(demoView){
+      const x1=Math.min(st.xView,RESEARCH_DEMO.viewDepth);
+      st.xtWin={x0:0,x1,t0:0,t1:st.tEnd};
+      profShared.win=[0,x1];
+      st.t=st.tEnd;st.playing=false;
+      syncPlay();
+    }
     if (hyb?.failure) { st.playing = false; syncPlay(); }
     st.ms = ms;
     st.computing = 0;
     autoMagnify();
     renderStatus();
-    if (st.tEnd > 0) { renderStatic(); drawAll(); }
+    if (st.tEnd > 0) { renderStatic(); drawAll(); } else $('s-regions-panel').hidden=true;
   };
   try {
     worker?.terminate();
@@ -1820,8 +1860,122 @@ function drawXt() {
   ctx.fillStyle = css('--muted');
   ctx.fillText(`−${fmt(fieldMax, 2)}`, lx, m.t + 34);
   ctx.fillText(`+${fmt(fieldMax, 2)}`, lx + 86, m.t + 34);
+  drawCalculationRegions();
 }
 
+// Геометрия берётся исключительно из результата решателя, а не из растра деформаций.
+let regionCache:{result:HybridResult;geometry:RegionGeometry}|null=null;
+let regionPick:{t:number;x:number}|null=null;
+let regionPlotGeom:{l:number;r:number;t:number;b:number;w:number;h:number}|null=null;
+function getRegionGeometry(){
+  if(!st.hyb?.analytic||!(st.tEnd>0)){regionCache=null;regionPick=null;return null;}
+  if(regionCache?.result!==st.hyb){
+    const geometry=calculationRegions(st.hyb)!;
+    regionCache={result:st.hyb,geometry};regionPick=null;
+  }
+  return regionCache.geometry;
+}
+function regionColor(kind:RegionKind){return css('--region-'+kind);}
+function drawCalculationRegions(){
+  const panel=$('s-regions-panel'),g=getRegionGeometry();
+  panel.hidden=!g;
+  if(!g)return;
+  $('s-region-focus').hidden=!g.numeric;
+  const S=setup($<HTMLCanvasElement>('s-regions'));
+  if(!S)return;
+  const {ctx,w,h}=S,win=xtWindow(),m={l:52,r:14,t:16,b:32};
+  const pw=w-m.l-m.r,ph=h-m.t-m.b;
+  const T=(t:number)=>m.l+(t-win.t0)/(win.t1-win.t0)*pw;
+  const X=(x:number)=>h-m.b-(x-win.x0)/(win.x1-win.x0)*ph;
+  regionPlotGeom={...m,w,h};
+  ctx.save();ctx.beginPath();ctx.rect(m.l,m.t,pw,ph);ctx.clip();
+  ctx.fillStyle=regionColor('constant');ctx.fillRect(m.l,m.t,pw,ph);
+  for(const p of g.fans){
+    const a=p.wave,points=[
+      [T(p.t0),X(analyticPosition(a,a.lo,p.t0))],
+      [T(p.t1),X(analyticPosition(a,a.lo,p.t1))],
+      [T(p.t1),X(analyticPosition(a,a.hi,p.t1))],
+      [T(p.t0),X(analyticPosition(a,a.hi,p.t0))],
+    ];
+    ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();
+    ctx.fillStyle=regionColor('fan');ctx.fill();
+    ctx.strokeStyle=css('--text');ctx.globalAlpha=.55;ctx.lineWidth=.8;ctx.stroke();ctx.globalAlpha=1;
+  }
+  if(g.numeric){
+    const n=g.numeric,x=T(n.t0),y=X(n.x1),ww=T(n.t1)-x,hh=X(n.x0)-y;
+    ctx.fillStyle=regionColor('numeric');ctx.fillRect(x,y,ww,hh);
+    ctx.strokeStyle=css('--text');ctx.lineWidth=1.3;ctx.setLineDash([4,3]);ctx.strokeRect(x,y,ww,hh);ctx.setLineDash([]);
+    if(ww>90&&hh>28){
+      ctx.fillStyle=css('--text');ctx.font='600 11px system-ui';ctx.fillText('Численная область',x+6,y+15);
+    }
+  }
+  // Только действительные отслеживаемые разрывы; края вееров и окна не фронты.
+  ctx.strokeStyle=css('--region-shock');ctx.lineWidth=1.8;
+  for(const f of g.fronts){
+    ctx.beginPath();ctx.moveTo(T(f.t0),X(f.x0));ctx.lineTo(T(f.t1),X(f.x1));ctx.stroke();
+  }
+  ctx.strokeStyle=css('--text');ctx.lineWidth=1.4;ctx.setLineDash([3,3]);
+  ctx.beginPath();ctx.moveTo(T(st.t),m.t);ctx.lineTo(T(st.t),h-m.b);ctx.stroke();ctx.setLineDash([]);
+  if(regionPick){
+    ctx.fillStyle=css('--panel');ctx.strokeStyle=css('--text');ctx.lineWidth=1.5;
+    ctx.beginPath();ctx.arc(T(regionPick.t),X(regionPick.x),4,0,2*Math.PI);ctx.fill();ctx.stroke();
+  }
+  ctx.restore();
+  ctx.lineWidth=1;ctx.strokeStyle=css('--border');ctx.strokeRect(m.l,m.t,pw,ph);
+  ctx.fillStyle=css('--muted');ctx.font='11px system-ui';ctx.textAlign='right';
+  for(const x of rangeTicks(win.x0,win.x1))ctx.fillText(fmt(x,3),m.l-5,X(x)+4);
+  ctx.textAlign='center';
+  for(const t of rangeTicks(win.t0,win.t1))ctx.fillText(fmt(t,3),T(t),h-m.b+16);
+  ctx.textAlign='right';ctx.fillText('t c1 / L',w-m.r,h-3);
+  ctx.save();ctx.translate(12,(m.t+h-m.b)/2);ctx.rotate(-Math.PI/2);ctx.textAlign='center';ctx.fillText('x1 / L',0,0);ctx.restore();
+  ctx.textAlign='left';
+  const pick=$('s-region-pick');
+  pick.hidden=!regionPick;
+  if(regionPick){
+    const p=regionPick,near=frontPositions(g,p.t).some(x=>Math.abs(x-p.x)<(win.x1-win.x0)*4/ph);
+    pick.textContent=`t = ${fmt(p.t,4)}, x = ${fmt(p.x,4)} · ${near?'Физический разрыв — условия Ранкина–Гюгонио':REGION_NAMES[regionAt(g,p.t,p.x)]}`;
+  }
+  // Горизонтальное сечение: тот же момент времени, координата x слева направо.
+  const slice=regionSlice(g,Math.max(0,Math.min(g.end,st.t)));
+  const s=setup($<HTMLCanvasElement>('s-region-slice'));
+  if(s){
+    const {ctx:c,w:sw,h:sh}=s,left=8,right=8,barTop=20,barH=18;
+    const sx=(x:number)=>left+(x-win.x0)/(win.x1-win.x0)*(sw-left-right);
+    c.font='600 11px system-ui';c.fillStyle=css('--text');c.fillText(`Разбиение по глубине в момент t = ${fmt(st.t,4)}`,left,12);
+    c.save();c.beginPath();c.rect(left,barTop,sw-left-right,barH);c.clip();
+    for(const r of slice){
+      const x0=Math.max(r.x0,win.x0),x1=Math.min(r.x1,win.x1);
+      if(x1<=x0)continue;
+      c.fillStyle=regionColor(r.kind);c.fillRect(sx(x0),barTop,sx(x1)-sx(x0),barH);
+      c.strokeStyle=css('--border');c.strokeRect(sx(x0),barTop,sx(x1)-sx(x0),barH);
+    }
+    c.lineWidth=2;c.strokeStyle=css('--region-shock');
+    for(const x of frontPositions(g,st.t)){c.beginPath();c.moveTo(sx(x),barTop);c.lineTo(sx(x),barTop+barH);c.stroke();}
+    c.restore();c.font='10px system-ui';c.fillStyle=css('--muted');c.fillText(fmt(win.x0,3),left,sh-8);
+    c.textAlign='right';c.fillText(`${fmt(win.x1,3)} · x1/L`,sw-right,sh-8);c.textAlign='left';
+  }
+  const total=(k:RegionKind)=>slice.filter(r=>r.kind===k).reduce((sum,r)=>sum+r.x1-r.x0,0);
+  const pct=(k:RegionKind)=>(100*total(k)/g.length).toFixed(1)+'%';
+  $('s-region-summary').textContent=`Доли всего расчётного отрезка: постоянные зоны — ${pct('constant')}; автомодельные веера — ${pct('fan')}; численная область — ${pct('numeric')}. `+
+    (g.numeric&&st.t>g.numeric.t0?`Характеристический расчёт от x = ${fmt(g.numeric.x0,5)} до ${fmt(g.numeric.x1,5)}.`:'Численная область сейчас не используется.');
+}
+function setupRegionPick(){
+  $('s-region-focus').addEventListener('click',()=>{
+    const n=getRegionGeometry()?.numeric;if(!n)return;
+    const px=.5*(n.x1-n.x0),pt=2*(n.t1-n.t0);
+    clampWin({x0:Math.max(0,n.x0-px),x1:Math.min(st.xView,n.x1+px),t0:Math.max(0,n.t0-pt),t1:n.t1});
+    st.t=(n.t0+n.t1)/2;st.playing=false;syncPlay();regionPick=null;drawAll();
+  });
+  const cv=$<HTMLCanvasElement>('s-regions');
+  cv.addEventListener('click',e=>{
+    const g=getRegionGeometry(),m=regionPlotGeom;if(!g||!m)return;
+    const b=cv.getBoundingClientRect(),win=xtWindow();
+    const fx=(e.clientX-b.left-m.l)/(m.w-m.l-m.r),fy=(m.h-m.b-(e.clientY-b.top))/(m.h-m.t-m.b);
+    if(fx<0||fx>1||fy<0||fy>1)return;
+    const t=win.t0+fx*(win.t1-win.t0),x=win.x0+fy*(win.x1-win.x0);
+    regionPick={t,x};st.xtPick=null;st.t=t;st.playing=false;syncPlay();drawAll();
+  });
+}
 function setup(canvas: HTMLCanvasElement) {
   const dpr = window.devicePixelRatio || 1;
   const w = canvas.clientWidth;
@@ -2160,9 +2314,11 @@ $('s-export').addEventListener('click', () => {
 });
 buildControls();
 setupXtZoom();
+setupRegionPick();
 compute();
 new ResizeObserver(() => drawAll()).observe($('s-scene'));
 new ResizeObserver(() => drawAll()).observe($('s-xt'));
+new ResizeObserver(() => drawCalculationRegions()).observe($('s-regions'));
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
   heatCache = null;
   drawAll();

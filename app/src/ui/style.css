@@ -394,3 +394,42 @@ canvas.xt {
 .case-failure { padding: 12px; border-radius: 8px; background: var(--err-bg); color: var(--err-text); margin-bottom: 8px; overflow-wrap: anywhere; }
 #s-export { margin: 0 0 10px; max-width: 100%; }
 .no-solution > :not(#s-failure):not(#s-export):not(#s-status):not(#s-busy) { display: none; }
+
+
+/* Структура расчёта: категории различаются не только цветом, но и линиями. */
+:root {
+  --region-constant: #dce3e9;
+  --region-fan: #70c7b1;
+  --region-numeric: #f2c66e;
+  --region-shock: #8d263c;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --region-constant: #323d4a;
+    --region-fan: #256f63;
+    --region-numeric: #946024;
+    --region-shock: #ff9bae;
+  }
+}
+:root[data-theme='dark'] {
+  --region-constant: #323d4a;
+  --region-fan: #256f63;
+  --region-numeric: #946024;
+  --region-shock: #ff9bae;
+}
+.region-panel {margin-top: 14px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel);}
+.region-panel h2 {margin: 0 0 6px;}
+.region-legend {display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0 0 8px; font-size: 12px;}
+.region-key {display: inline-flex; align-items: center; gap: 5px;}
+.region-key::before {content: ''; display: inline-block; width: 15px; height: 10px; border: 1px solid var(--border); border-radius: 2px;}
+.region-key.constant::before {background: var(--region-constant);}
+.region-key.fan::before {background: var(--region-fan);}
+.region-key.numeric::before {background: var(--region-numeric); border: 1px dashed var(--text);}
+.region-key.shock::before {height: 0; border: 0; border-top: 2px solid var(--region-shock);}
+canvas.regions {display: block; width: 100%; height: clamp(200px, 35vw, 320px); cursor: crosshair;}
+canvas.region-slice {display:block; width:100%; height:64px; margin-top:6px;}
+.region-pick {position:absolute; top:8px; right:8px; max-width:min(85%,280px); background:var(--panel); border:1px solid var(--border); border-radius:6px; padding:6px 8px; font-size:12px; pointer-events:none;}
+
+.region-heading {display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:6px; margin-bottom:6px;}
+.region-heading h2 {margin:0;}
+.region-heading button {font-size:12px;}
