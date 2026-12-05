@@ -78,7 +78,7 @@ export function lineChart(opts: {
     y1 = y1 > 0 ? y1 * 1.25 : y1 < 0 ? 0 : 1;
   }
   const pad = (y1 - y0) * 0.08;
-  y0 = Math.max(0, y0 - pad);
+  y0 = y0 < 0 ? y0 - pad : Math.max(0, y0 - pad);
   y1 += pad;
   const X = (x: number) => m.l + ((x - x0) / (x1 - x0 || 1)) * (W - m.l - m.r);
   const Y = (y: number) => m.t + ((y1 - y) / (y1 - y0 || 1)) * (H - m.t - m.b);

@@ -1,5 +1,5 @@
 /**
- * Гибридный метод для серии нормальных ударов: ударные волны выделяются точно, простые волны
+ * Гибридный метод для серии нормальных и касательных воздействий: ударные волны выделяются точно, простые волны
  * (вееры) считаются на сетке как гладкое решение.
  *
  * Зачем. В методе волновых фронтов (fronts.ts) веер — пучок слабых разрывов; каждая встреча двух
@@ -28,7 +28,7 @@
  */
 import type { Material } from './material.ts';
 import { type Vec3, energy1d } from './material1d.ts';
-import { type Pulse, boundaryVelocity, tractionInto } from './fv1d.ts';
+import { type Pulse, boundaryMotion, tractionInto } from './fv1d.ts';
 import { type Fam, type Segment, type State, boundaryProblem, riemannProblem, trackFronts } from './fronts.ts';
 import { solveLinear } from './newton.ts';
 
@@ -59,6 +59,7 @@ export interface HybridProblem {
 export interface HybridFrame {
   t: number;
   ub: number;
+  ub3: number;
   xs: Float64Array;
   /** (p − p0, s − s0, v1, v3) в узлах: [4·k + j]. */
   W: Float32Array;
@@ -77,6 +78,7 @@ export interface HybridResult {
   untracked: number;
   warnings: string[];
   kinematicError: number;
+  shearKinematicError: number;
   work: number;
   energyGain: number;
   /** Диссипация на выделенных ударных волнах (2.45); остаток work − energyGain − она — численная. */
@@ -116,6 +118,7 @@ export interface HybridEvent {
   right?: State;
   /** Скорость границы после события (для 'boundary' и 'reflection'). */
   d?: number;
+  h?: number;
   /** Встретившиеся волны (для 'collision'), отражённая волна (для 'reflection'). */
   incoming?: { fam: Fam; dir: number; kind: 'shock' | 'simple'; G: number; strength: number }[];
   waves?: HybridWave[];
@@ -258,8 +261,8 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
     Tq(w[0], w[1], fT, 0);
     return [-w[2], -w[3], -fT[0], -fT[1]];
   };
-  /** Состояние у границы x = 0 со скоростью (d, 0): по приходящим к границе характеристикам. */
-  const boundaryState = (w: V4, d: number): V4 => linearBoundaryState(eig(w).A, w, d);
+  /** Состояние у границы x = 0 со скоростью (d, h): по приходящим к границе характеристикам. */
+  const boundaryState = (w: V4, d: number, h: number): V4 => linearBoundaryState(eig(w).A, w, d, h);
 
   /** Расхождение характеристик семейства m по обе стороны разрыва (> 0 — это веер). */
   const fanSpread = (wm: V4, wp: V4, m: number) => sigma(eig(wp), m) - sigma(eig(wm), m);
@@ -558,9 +561,9 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
   const inc = (f: HFront) => ({ fam: f.fam, dir: f.m >= 2 ? 1 : -1, kind: f.kind, G: f.G, strength: strengthF(f) });
   let maxFronts = 0;
   let untracked = 0;
-  /** Новые волны у границы x = 0 из состояния a (впереди) при скорости границы d. */
-  const boundaryWaves = (a: V4, d: number) => {
-    const res = boundaryProblem(c, toState(a), d, fanStep);
+  /** Новые волны у границы x = 0 из состояния a (впереди) при скорости границы (d, h). */
+  const boundaryWaves = (a: V4, d: number, h: number) => {
+    const res = boundaryProblem(c, toState(a), d, fanStep, h);
     if (!res) {
       warnings.push(`t = ${t.toFixed(4)}: краевая задача не решена`);
       return null;
@@ -586,11 +589,11 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
     regions.splice(0, 0, ...b.gaps.slice(0, k).map(([wl, wr]) => passive(wl, wr)));
     if (regions[k].passive) regions[k].wl = b.gaps[k][0];
   };
-  const applyBoundary = (dNew: number, dOld: number) => {
-    const a = regions[0].passive ? boundaryState(regions[0].wl, dOld) : boundaryState(endValue(regions[0], false), dOld);
-    const b = boundaryWaves(a, dNew);
+  const applyBoundary = (dNew: number, hNew: number, dOld: number, hOld: number) => {
+    const a = regions[0].passive ? boundaryState(regions[0].wl, dOld, hOld) : boundaryState(endValue(regions[0], false), dOld, hOld);
+    const b = boundaryWaves(a, dNew, hNew);
     if (!b) return;
-    log.push({ t, x: 0, type: 'boundary', left: toState(a), d: dNew, waves: b.waves });
+    log.push({ t, x: 0, type: 'boundary', left: toState(a), d: dNew, h: hNew, waves: b.waves });
     insertAtBoundary(b);
     events++;
   };
@@ -647,10 +650,10 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
     fronts.shift();
     const gone = regions.shift()!;
     dumpQ(gone.Q, 0, false);
-    const b = boundaryWaves(a, dCur);
+    const b = boundaryWaves(a, dCur, hCur);
     events++;
     if (!b) return;
-    log.push({ t, x: 0, type: 'reflection', left: toState(f.wm), right: toState(a), d: dCur, incoming: [inc(f)], waves: b.waves });
+    log.push({ t, x: 0, type: 'reflection', left: toState(f.wm), right: toState(a), d: dCur, h: hCur, incoming: [inc(f)], waves: b.waves });
     insertAtBoundary(b);
   };
 
@@ -724,9 +727,11 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
   const nF = Math.max(2, prob.frames);
   const frames: HybridFrame[] = [];
   let ub = 0;
+  let ub3 = 0;
   let work = 0;
   let shockDiss = 0;
   let outKin = 0;
+  let outKin3 = 0;
   let outEnergy = 0;
   const E = (w: V4) => energy1d(mat, [w[0], 0, w[1]]) + 0.5 * (w[2] ** 2 + w[3] ** 2);
   const W0 = energy1d(mat, prob.F0);
@@ -755,7 +760,7 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
       const cn = 0.5 * (r.xs[r.n - 1] + r.xs[r.n]);
       push(b, [0, 1, 2, 3].map((k) => r.U[4 * (r.n - 1) + k] + scratchS[4 * (r.n - 1) + k] * (b - cn)));
     });
-    frames.push({ t, ub, xs: Float64Array.from(xs), W: Float32Array.from(W), fronts: fronts.map((f) => ({ x: f.x, G: f.G, fam: f.fam, kind: f.kind })) });
+    frames.push({ t, ub, ub3, xs: Float64Array.from(xs), W: Float32Array.from(W), fronts: fronts.map((f) => ({ x: f.x, G: f.G, fam: f.fam, kind: f.kind })) });
   };
 
   regions = [uniform(0, L, U0)];
@@ -766,6 +771,7 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
   let steps = 0;
   const maxSteps = prob.maxSteps ?? 400000;
   let dCur = 0;
+  let hCur = 0;
 
   // рабочие массивы шага
   const pred: Float64Array[] = []; // предсказанные на полшага средние (по областям)
@@ -800,9 +806,10 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
     for (const b of changes)
       if (Math.abs(b - t) < 1e-12 && !applied.has(b)) {
         applied.add(b);
-        const dNew = boundaryVelocity(prob.pulses, t + 1e-13);
-        applyBoundary(dNew, dCur);
+        const [dNew, hNew] = boundaryMotion(prob.pulses, t + 1e-13);
+        applyBoundary(dNew, hNew, dCur, hCur);
         dCur = dNew;
+        hCur = hNew;
       }
     for (let i = 0; i < regions.length; i++) normalize(i);
     maxFronts = Math.max(maxFronts, fronts.length);
@@ -915,6 +922,7 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
 
     // потоки и обновление
     const d = dCur;
+    const hs = hCur;
     for (let i = 0; i < regions.length; i++) {
       const r = regions[i];
       if (r.passive) continue;
@@ -941,9 +949,9 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
       if (i === 0) {
         const c0 = 0.5 * (r.xs[0] + r.xs[1]);
         for (let k = 0; k < 4; k++) fr[k] = P[k] + S[k] * (0 - c0);
-        const g: V4 = [fr[0], fr[1], 2 * d - fr[2], -fr[3]];
+        const g: V4 = [fr[0], fr[1], 2 * d - fr[2], 2 * hs - fr[3]];
         numFlux(g, 0, fr, 0, flux, 0, acm[i][0], acm[i][1], acm[i][2]);
-        work += dt * d * flux[2];
+        work += dt * (d * flux[2] + hs * flux[3]);
       } else {
         const f = fronts[i - 1];
         const ff = exactFlux(f.wp);
@@ -958,6 +966,7 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
           for (let k = 0; k < 4; k++) flux[4 * n + k] = ff[k];
           // ушедшее через правый край (для балансов): ∫(p − p0) и энергия (мощность −T·v)
           outKin += dt * ff[0];
+          outKin3 += dt * ff[1];
           outEnergy += dt * (ff[2] * fl[2] + ff[3] * fl[3]);
         }
       } else {
@@ -985,9 +994,9 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
       if (!r.passive) continue;
       let fl: V4;
       if (i === 0) {
-        r.wl = boundaryState(r.wl, d);
+        r.wl = boundaryState(r.wl, d, hs);
         fl = exactFlux(r.wl);
-        work += dt * d * fl[2];
+        work += dt * (d * fl[2] + hs * fl[3]);
       } else {
         const f = fronts[i - 1];
         const ff = exactFlux(f.wp);
@@ -1025,6 +1034,7 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
     for (let i = 0; i + 1 < fronts.length; i++) if (fronts[i + 1].x < fronts[i].x) fronts[i + 1].x = fronts[i].x;
     if (fronts.length && fronts[0].x < 0) fronts[0].x = 0;
     ub += d * dt;
+    ub3 += hs * dt;
     t += dt;
     steps++;
     for (const f of fronts) trackSeg(f);
@@ -1041,12 +1051,14 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
 
   // балансы по последнему кадру
   let kin = 0;
+  let kin3 = 0;
   let en = 0;
   regions.forEach((r, i) => {
     const a = leftWall(i);
     const b = rightWall(i);
     if (r.passive) {
       kin += r.Q[0] - p0 * (b - a);
+      kin3 += r.Q[1] - s0 * (b - a);
       if (b > a) {
         const w = r.Q.map((q) => q / (b - a));
         en += (energy1d(mat, [w[0], 0, w[1]]) - W0 + 0.5 * (w[2] ** 2 + w[3] ** 2)) * (b - a);
@@ -1057,6 +1069,7 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
       const len = r.xs[j + 1] - r.xs[j];
       const o = 4 * j;
       kin += (r.U[o] - p0) * len;
+      kin3 += (r.U[o + 1] - s0) * len;
       en += (energy1d(mat, [r.U[o], 0, r.U[o + 1]]) - W0 + 0.5 * (r.U[o + 2] ** 2 + r.U[o + 3] ** 2)) * len;
     }
   });
@@ -1070,6 +1083,7 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
     untracked,
     warnings,
     kinematicError: kin + ub + outKin,
+    shearKinematicError: kin3 + ub3 + outKin3,
     work,
     energyGain: en + outEnergy,
     shockDissipation: shockDiss,
@@ -1090,16 +1104,16 @@ export function sqrtSym(a: number, b: number, d: number): [number, number, numbe
 
 /**
  * Граничное состояние по линейной акустике: на характеристиках, приходящих к границе x = 0
- * (скорость −C), сохраняется v + C·F, поэтому при скорости границы (d, 0)
- *   F_b = F − C⁻¹ (v_b − v),  v_b = (d, 0).
+ * (скорость −C), сохраняется v + C·F, поэтому при скорости границы (d, h)
+ *   F_b = F − C⁻¹ (v_b − v),  v_b = (d, h).
  * A = [a11, a12, a22] — акустическая матрица в состоянии w = (p, s, v1, v3).
  */
-export function linearBoundaryState(A: [number, number, number], w: [number, number, number, number], d: number): [number, number, number, number] {
+export function linearBoundaryState(A: [number, number, number], w: [number, number, number, number], d: number, h = 0): [number, number, number, number] {
   const [c11, c12, c22] = sqrtSym(A[0], A[1], A[2]);
   const cdet = c11 * c22 - c12 * c12;
   const dv0 = d - w[2];
-  const dv1 = -w[3];
-  return [w[0] - (c22 * dv0 - c12 * dv1) / cdet, w[1] - (-c12 * dv0 + c11 * dv1) / cdet, d, 0];
+  const dv1 = h - w[3];
+  return [w[0] - (c22 * dv0 - c12 * dv1) / cdet, w[1] - (-c12 * dv0 + c11 * dv1) / cdet, d, h];
 }
 
 /** Состояние в точке x кадра (линейная интерполяция по узлам; на фронте — справа, если right). */

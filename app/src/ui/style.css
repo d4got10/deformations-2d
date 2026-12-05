@@ -216,7 +216,7 @@ button.primary {
 }
 .sweep-pair {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
   gap: 12px;
 }
 .row input[type='range'] {
@@ -245,7 +245,7 @@ canvas.xt {
 }
 .pulse-row {
   display: grid;
-  grid-template-columns: 18px repeat(3, minmax(0, 1fr)) 26px;
+  grid-template-columns: 14px repeat(4, minmax(0, 1fr)) 22px;
   gap: 4px;
   align-items: center;
   font-size: 12px;
@@ -254,6 +254,7 @@ canvas.xt {
   color: var(--muted);
 }
 .pulse-row input {
+  appearance: textfield;
   width: 100%;
   min-width: 0;
   font: inherit;
@@ -263,6 +264,11 @@ canvas.xt {
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 3px 4px;
+}
+.pulse-row input::-webkit-inner-spin-button,
+.pulse-row input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
 }
 .pulse-row button {
   padding: 2px 0;

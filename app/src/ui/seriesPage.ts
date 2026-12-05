@@ -1,10 +1,10 @@
 /**
- * Страница «Серия ударов»: несколько нормальных ударов (импульсов скорости границы) с интервалами.
+ * Страница «Серия ударов»: несколько нормальных и касательных ударов (импульсов скорости границы) с интервалами.
  * Решение нестационарное (волны разных ударов догоняют друг друга) — считается численно (fv1d.ts),
  * а до встречи волн сравнивается с точным автомодельным решением главы 2.
  */
 import { type FrontsFrame, type FrontsResult, type Segment, stateAt } from '../core/fronts.ts';
-import { type Pulse, type SeriesFrame, type SeriesProblem, type SeriesResult, boundaryVelocity, cell } from '../core/fv1d.ts';
+import { type Pulse, type SeriesFrame, type SeriesProblem, type SeriesResult, boundaryMotion, cell } from '../core/fv1d.ts';
 import { type HybridFrame, type HybridResult, hybridStateAt } from '../core/hybrid.ts';
 import { profileAt, solveImpact } from '../core/impact.ts';
 import { type Material, normalize } from '../core/material.ts';
@@ -13,11 +13,12 @@ import { MATERIAL_1, MATERIAL_2 } from '../core/presets.ts';
 import { fmt, lineChart } from './charts.ts';
 import { type PlotSeries, type SharedX, createProfilePlot } from './profilePlot.ts';
 
-type FieldKey = 'p' | 's' | 'v1' | 's11';
+type FieldKey = 'p' | 's' | 'v1' | 'v3' | 's11';
 const FIELD_LABELS: Record<FieldKey, string> = {
   p: 'p − p0 (продольная деформация)',
   s: 's − s0 (сдвиг)',
-  v1: 'v1 / c1 (скорость частиц)',
+  v1: 'd = v1 / c1 (нормальная скорость)',
+  v3: 'h = v3 / c1 (касательная скорость)',
   s11: 'σ11 / (λ+2μ) − σ11⁰',
 };
 
@@ -75,6 +76,8 @@ const PULSE_PRESETS: Record<string, Pulse[]> = {
     { start: 0.08, duration: 0.08, d: -0.002 },
   ],
   'Один удар (проверка по §2.3)': [{ start: 0, duration: 1, d: 0.001 }],
+  'Косой удар (d и h)': [{ start: 0, duration: 0.08, d: 0.002, h: 0.001 }],
+  'Чисто сдвиговый удар (d = 0)': [{ start: 0, duration: 0.08, d: 0, h: 0.001 }],
   'Лаптева и др. (2022), такт I(a): u0(t2) = 0': fromNodes([0, 0.2, 0.5, 0.75, 0.9], [0, -3, 0, 4, 0], 3),
   'Лаптева и др. (2022), такт I(b): u0(t2) = −1 мм': fromNodes([0, 0.2, 0.5, 0.75, 0.9], [0, -3, -1, 4, 0], 3),
   'Лаптева и др. (2022), циклический режим II': fromNodes([0, 0.1, 0.3, 0.5, 0.7, 0.9, 1.1, 1.3], [0, -0.3, 0.4, -0.3, 0.4, -0.3, 0.4, 0], 3),
@@ -228,7 +231,7 @@ function buildControls() {
   const hint = document.createElement('p');
   hint.className = 'hint';
   hint.textContent =
-    'С момента t граница движется со скоростью d·c1 в течение Δt, затем стоит. d > 0 — удар (граница вдавливается, сжатие), d < 0 — рывок наружу (растяжение). Время — в единицах L/c1 (L — длина показанного участка).';
+    'В течение Δt граница движется со скоростью (d·c1, h·c1) в плоскости (x1, x3). d > 0 — вглубь, d < 0 — наружу; h > 0 — вверх (x3), h < 0 — вниз. Вне импульсов граница стоит; перекрывающиеся импульсы суммируются. Время — в единицах L/c1.';
   fsU.appendChild(hint);
   pulsesBox = document.createElement('div');
   pulsesBox.className = 'pulses';
@@ -238,7 +241,7 @@ function buildControls() {
   add.textContent = '+ добавить удар';
   add.addEventListener('click', () => {
     const last = st.pulses.at(-1);
-    st.pulses.push({ start: last ? +(last.start + 0.2).toFixed(3) : 0, duration: 0.08, d: 0.002 });
+    st.pulses.push({ start: last ? +(last.start + 0.2).toFixed(3) : 0, duration: 0.08, d: 0.002, h: 0 });
     renderPulses();
     schedule();
   });
@@ -395,7 +398,7 @@ function renderPulses() {
   pulsesBox.innerHTML = '';
   const head = document.createElement('div');
   head.className = 'pulse-row head';
-  head.innerHTML = '<span>№</span><span>t начала</span><span>Δt</span><span>d (± )</span><span></span>';
+  head.innerHTML = '<span>№</span><span>t начала</span><span>Δt</span><span>d (±)</span><span>h (±)</span><span></span>';
   pulsesBox.appendChild(head);
   st.pulses.forEach((p, i) => {
     const r = document.createElement('div');
@@ -407,6 +410,7 @@ function renderPulses() {
       numInput(p.start, '0.01', (v) => ((p.start = Math.max(0, v)), schedule()), `начало удара ${i + 1}`),
       numInput(p.duration, '0.01', (v) => ((p.duration = Math.max(0.001, v)), schedule()), `длительность удара ${i + 1}`),
       numInput(p.d, '0.0005', (v) => ((p.d = v), schedule()), `скорость удара ${i + 1}`),
+      numInput(p.h ?? 0, '0.0005', (v) => ((p.h = v), schedule()), `касательная скорость h удара ${i + 1}`),
     );
     const del = document.createElement('button');
     del.textContent = '×';
@@ -693,9 +697,9 @@ function framesFromHybrid(hr: HybridResult): SeriesResult {
     .map((f) => {
       const U = new Float32Array(6 * N);
       fillHybrid(f, U, N, dx);
-      return { t: f.t, U, ub: f.ub };
+      return { t: f.t, U, ub: f.ub, ub3: f.ub3 };
     });
-  return { N, dx, frames, kinematicError: hr.kinematicError, work: hr.work, energyGain: hr.energyGain, steps: hr.steps };
+  return { N, dx, frames, kinematicError: hr.kinematicError, shearKinematicError: hr.shearKinematicError, work: hr.work, energyGain: hr.energyGain, steps: hr.steps };
 }
 
 /** Значения кусочно-линейного профиля в центрах ячеек (один проход по узлам). */
@@ -782,9 +786,9 @@ function framesFromFronts(fr: FrontsResult): SeriesResult {
       U[4 * N + i] = 0;
       U[5 * N + i] = s.v[1];
     }
-    return { t: f.t, U, ub: f.ub };
+    return { t: f.t, U, ub: f.ub, ub3: f.ub3 };
   });
-  return { N, dx, frames, kinematicError: fr.kinematicError, work: fr.work, energyGain: fr.energyGain, steps: fr.events };
+  return { N, dx, frames, kinematicError: fr.kinematicError, shearKinematicError: fr.shearKinematicError, work: fr.work, energyGain: fr.energyGain, steps: fr.events };
 }
 
 function autoMagnify() {
@@ -832,7 +836,7 @@ function renderStatus() {
       'info',
       `Гибридный метод: ударные волны выделены точно (условия на разрывах (2.40)–(2.42) на каждом шаге), вееры посчитаны на сетке ${Math.round(hy.cellsPerL)} ячеек на L (всего ${hy.N}) как гладкое решение — без лучей. ` +
         `${hy.steps} шагов, ${hy.events} точных задач (удары, встречи и отражения ударных волн), до ${hy.maxFronts} выделенных разрывов одновременно, ${st.ms.toFixed(0)} мс. ` +
-        `Кинематический баланс ${hy.kinematicError.toExponential(1)}. Энергия: работа границы ${fmt(hy.work, 4)} = прирост энергии ${fmt(hy.energyGain, 4)} + диссипация на ударных волнах (2.45) ${fmt(hy.shockDissipation, 3)} + численная ${numDiss.toExponential(1)}.`,
+        `Кинематический баланс: p — ${hy.kinematicError.toExponential(1)}, s — ${hy.shearKinematicError.toExponential(1)}. Энергия: работа границы ${fmt(hy.work, 4)} = прирост энергии ${fmt(hy.energyGain, 4)} + диссипация на ударных волнах (2.45) ${fmt(hy.shockDissipation, 3)} + численная ${numDiss.toExponential(1)}.`,
     );
     add(
       'info',
@@ -848,7 +852,7 @@ function renderStatus() {
       'info',
       `Метод волновых фронтов: ${fr.events} событий (удары, остановки, встречи и отражения фронтов), до ${fr.maxFronts} фронтов одновременно, шаг веера ${st.fanStep.toExponential(1)}, ${st.ms.toFixed(0)} мс. ` +
         `На каждом фронте точно выполнены условия на разрывах (2.40)–(2.42); простые волны представлены пучками слабых фронтов. ` +
-        `Кинематический баланс ${fr.kinematicError.toExponential(1)}. Энергия: работа границы ${fmt(fr.work, 4)} = прирост энергии ${fmt(fr.energyGain, 4)} + диссипация на ударных фронтах (2.45) ${fmt(fr.dissipation, 3)} (расхождение ${(fr.work - fr.energyGain - fr.dissipation).toExponential(1)}).`,
+        `Кинематический баланс: p — ${fr.kinematicError.toExponential(1)}, s — ${fr.shearKinematicError.toExponential(1)}. Энергия: работа границы ${fmt(fr.work, 4)} = прирост энергии ${fmt(fr.energyGain, 4)} + диссипация на ударных фронтах (2.45) ${fmt(fr.dissipation, 3)} (расхождение ${(fr.work - fr.energyGain - fr.dissipation).toExponential(1)}).`,
     );
     if (st.untilQuiet) {
       const far = Number.isFinite(fr.nextInteraction) && fr.nextInteraction < 1e3;
@@ -872,7 +876,7 @@ function renderStatus() {
     add(
       'info',
       `Численное решение: ${r.N} ячеек, ${r.steps} шагов, ${st.ms.toFixed(0)} мс. ` +
-        `Кинематический баланс ∫(p − p0)dx + ∫v*dt = ${r.kinematicError.toExponential(1)}. ` +
+        `Кинематический баланс: p — ${r.kinematicError.toExponential(1)}, s — ${r.shearKinematicError.toExponential(1)}. ` +
         `Работа границы ${fmt(r.work, 4)}, прирост энергии среды ${fmt(r.energyGain, 4)}, рассеяно ${(diss * 100).toFixed(2)} % (ударные волны + численная вязкость; убывает с измельчением сетки).`,
     );    const mt = st.fvMeta;
     if (mt)
@@ -894,6 +898,8 @@ function fieldOf(F: Vec3, v: Vec3): number {
       return F[2] - st.F0[2];
     case 'v1':
       return v[0];
+    case 'v3':
+      return v[2];
     case 's11':
       return traction(normalize(st.material), F)[0] - traction(normalize(st.material), st.F0)[0];
   }
@@ -1027,7 +1033,8 @@ function frameAt(t: number): SeriesFrame {
     const du1 = A.du1.map((v, i) => v + I.w * (B.du1[i] - v));
     const du3 = A.du3.map((v, i) => v + I.w * (B.du3[i] - v));
     const ub = I.f0.ub + I.w * (I.f1.ub - I.f0.ub);
-    exactFrame = { t, id: reqId, f: { t, U, ub }, du1, du3 };
+    const ub3 = I.f0.ub3 + I.w * (I.f1.ub3 - I.f0.ub3);
+    exactFrame = { t, id: reqId, f: { t, U, ub, ub3 }, du1, du3 };
     return exactFrame.f;
   }
   if (!fr) return storedFrameAt(t);
@@ -1051,8 +1058,9 @@ function frameAt(t: number): SeriesFrame {
   }
   // перемещение границы: скорость границы постоянна между событиями
   const ub = f.ub + f.states[0].v[0] * dt;
+  const ub3 = f.ub3 + f.states[0].v[1] * dt;
   const { du1, du3 } = exactDisplacements(xs, f.states, N, r.dx);
-  exactFrame = { t, id: reqId, f: { t, U, ub }, du1, du3 };
+  exactFrame = { t, id: reqId, f: { t, U, ub, ub3 }, du1, du3 };
   return exactFrame.f;
 }
 
@@ -1465,7 +1473,9 @@ function computeFieldMax() {
             ? U[2 * r.N + i] - st.F0[2]
             : st.field === 'v1'
               ? U[3 * r.N + i]
-              : traction(m, [U[i], U[r.N + i], U[2 * r.N + i]])[0] - T0;
+              : st.field === 'v3'
+                ? U[5 * r.N + i]
+                : traction(m, [U[i], U[r.N + i], U[2 * r.N + i]])[0] - T0;
       mx = Math.max(mx, Math.abs(val));
     }
   fieldMax = mx;
@@ -1733,24 +1743,25 @@ function drawStrip() {
   ctx.moveTo(g1[0], g1[1]);
   ctx.lineTo(g2[0], g2[1]);
   ctx.stroke();
-  const vb = boundaryVelocity(st.pulses, fr.t);
-  if (vb !== 0) {
+  const [vb, hb] = boundaryMotion(st.pulses, fr.t);
+  if (vb !== 0 || hb !== 0) {
     ctx.strokeStyle = css('--accent');
     ctx.fillStyle = css('--accent');
     ctx.lineWidth = 2;
     for (const yy of [-0.5, 0, 0.5]) {
       const [ex, ey] = map(0, yy * half);
-      // удар — стрелка к границе (вглубь), рывок — стрелка от границы (наружу)
-      const [tip, tail] = vb > 0 ? [ex - 6, ex - 50] : [ex - 50, ex - 6];
-      const sgn = vb > 0 ? 1 : -1;
+      // Стрелка направлена по вектору заданной скорости (d, h); x3 направлена вверх.
+      const n = Math.hypot(vb, hb);
+      const vx = vb / n, vy = -hb / n;
+      const tx = ex - 28 + 22 * vx, ty = ey + 22 * vy;
       ctx.beginPath();
-      ctx.moveTo(tail, ey);
-      ctx.lineTo(tip, ey);
+      ctx.moveTo(tx - 44 * vx, ty - 44 * vy);
+      ctx.lineTo(tx, ty);
       ctx.stroke();
       ctx.beginPath();
-      ctx.moveTo(tip, ey);
-      ctx.lineTo(tip - sgn * 8, ey - 5);
-      ctx.lineTo(tip - sgn * 8, ey + 5);
+      ctx.moveTo(tx, ty);
+      ctx.lineTo(tx - 8 * vx + 5 * vy, ty - 8 * vy - 5 * vx);
+      ctx.lineTo(tx - 8 * vx - 5 * vy, ty - 8 * vy + 5 * vx);
       ctx.closePath();
       ctx.fill();
     }
@@ -1761,20 +1772,28 @@ function drawStrip() {
   ctx.font = '12px system-ui, sans-serif';
   ctx.fillStyle = css('--muted');
   ctx.textAlign = 'right';
-  ctx.fillText(`t c1/L = ${fr.t.toFixed(3)} · u1 ×${K}, u3 ×${Kt} · ${vb > 0 ? `удар: d = ${vb}` : vb < 0 ? `рывок наружу: d = ${vb}` : 'граница стоит'}`, w - 10, 16);
+  ctx.fillText(`t c1/L = ${fr.t.toFixed(3)} · u1 ×${K}, u3 ×${Kt} · ${vb || hb ? `d = ${fmt(vb)}, h = ${fmt(hb)}` : 'граница стоит'}`, w - 10, 16);
   ctx.textAlign = 'left';
 }
+
+let firstReference: { key: string; solution: ReturnType<typeof solveImpact> } | null = null;
 
 /** Точное решение для первого удара (до момента следующего изменения скорости границы), если применимо. */
 function exactFirst(t: number) {
   const changes = [...new Set(st.pulses.flatMap((p) => [p.start, p.start + p.duration]))].filter((x) => x > 0).sort((a, b) => a - b);
   const first = st.pulses.filter((p) => p.start === 0);
   if (!first.length || t <= 0 || (changes.length && t > changes[0])) return null;
+  const [d, h] = boundaryMotion(st.pulses, 0);
+  const key = JSON.stringify([st.material, st.F0, d, h]);
+  if (firstReference?.key === key) return firstReference.solution;
+  let solution: ReturnType<typeof solveImpact> = null;
   try {
-    return solveImpact({ material: normalize(st.material), F0: st.F0, bc: { type: 'velocity', d: boundaryVelocity(st.pulses, 0) } });
-  } catch {
-    return null;
-  }
+    solution = solveImpact({ material: normalize(st.material), F0: st.F0, bc: { type: 'velocity', d, h } });
+    // Не выдавать недопустимое решение за эталон для нового косого воздействия.
+    if (h !== 0 && solution?.warnings.some(w => !w.startsWith('Решение построено по волновым кривым'))) solution = null;
+  } catch { /* автомодельный эталон неприменим */ }
+  firstReference = { key, solution };
+  return solution;
 }
 
 /**
@@ -1893,7 +1912,7 @@ function renderProfiles() {
     ];
     if (ex && t > 0)
       series.push({
-        label: 'точное (§2.3)',
+        label: boundaryMotion(st.pulses, 0)[1] === 0 ? 'точное (§2.3)' : 'автомодельное (d, h)',
         color: muted,
         dash: [5, 4],
         fn: (x) => {
@@ -1914,17 +1933,23 @@ function renderStatic() {
   const box = $('s-boundary');
   box.innerHTML = '';
   const ts: number[] = [];
-  const vs: number[] = [];
-  for (let i = 0; i <= 600; i++) {
-    const t = (st.tEnd * i) / 600;
-    ts.push(t);
-    vs.push(boundaryVelocity(st.pulses, t));
+  const ds: number[] = [];
+  const hs: number[] = [];
+  const cuts = [...new Set([0, st.tEnd, ...st.pulses.flatMap(p => [p.start, p.start + p.duration])])]
+    .filter(t => t >= 0 && t <= st.tEnd).sort((a, b) => a - b);
+  for (let i = 1; i < cuts.length; i++) {
+    const [d, h] = boundaryMotion(st.pulses, (cuts[i - 1] + cuts[i]) / 2);
+    ts.push(cuts[i - 1], cuts[i]); ds.push(d, d); hs.push(h, h);
   }
-  box.appendChild(lineChart({ xLabel: 't c1 / L', yLabel: 'd = v*/c1', series: [{ label: 'скорость границы', x: ts, y: vs, color: css('--accent') }], height: 200, width: 520, xRange: [0, st.tEnd] }));
-  const ub: number[] = st.res!.frames.map((f) => f.ub);
-  box.appendChild(
-    lineChart({ xLabel: 't c1 / L', yLabel: 'u1(0, t) / L', series: [{ label: 'перемещение границы', x: st.res!.frames.map((f) => f.t), y: ub, color: css('--front1') }], height: 200, width: 520, xRange: [0, st.tEnd] }),
-  );
+  box.appendChild(lineChart({ xLabel: 't c1 / L', yLabel: 'скорость / c1', series: [
+    { label: 'd = v1/c1', x: ts, y: ds, color: css('--accent') },
+    { label: 'h = v3/c1', x: ts, y: hs, color: css('--front2') },
+  ], height: 200, width: 520, xRange: [0, st.tEnd] }));
+  const frames = st.res!.frames;
+  box.appendChild(lineChart({ xLabel: 't c1 / L', yLabel: 'перемещение / L', series: [
+    { label: 'u1(0,t)/L', x: frames.map(f => f.t), y: frames.map(f => f.ub), color: css('--accent') },
+    { label: 'u3(0,t)/L', x: frames.map(f => f.t), y: frames.map(f => f.ub3), color: css('--front2') },
+  ], height: 200, width: 520, xRange: [0, st.tEnd] }));
 }
 
 function drawAll() {

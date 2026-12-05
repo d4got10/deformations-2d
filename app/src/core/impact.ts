@@ -15,7 +15,7 @@
  * акустического тензора, (2.35)). Тип выбирается по допустимости (условие Лакса), а не задаётся.
  *
  * Граничные условия:
- *  - 'velocity' (§2.3): граница движется со скоростью v* = c1·(d*, 0, 0) — нормальный удар;
+ *  - 'velocity' (§2.3): граница движется со скоростью v* = c1·(d*, 0, h*) — при h*=0 нормальный удар;
  *  - 'strain'   (§2.4): на границе заданы деформации (p*, g*, s*) ⇔ напряжения σ*_i1 — косой удар.
  */
 import type { Material } from './material.ts';
@@ -33,7 +33,7 @@ export interface ImpactProblem {
   F0: Vec3;
   /** Скорость среды впереди (по умолчанию покой). Нужна, например, для повторного удара по уже движущейся среде. */
   v0?: Vec3;
-  bc: { type: 'velocity'; d: number } | { type: 'strain'; F: Vec3 };
+  bc: { type: 'velocity'; d: number; h?: number } | { type: 'strain'; F: Vec3 };
   /** Какую формулу напряжений использовать: из потенциала (1.9) или напечатанную (2.29). */
   stressLaw?: 'model' | 'printed229';
   /** Внутреннее: не строить решение по волновым кривым fronts.ts (его вызывает сам fronts.ts). */
@@ -283,12 +283,13 @@ export function solveImpact(prob: ImpactProblem, forcePattern?: string): ImpactS
     const t = target;
     end = (X2) => [X2[0] - t[0], X2[1] - t[1]];
   } else {
-    // у границы v = v0 + Δv = (d, 0, 0); в плоскости поляризации: (v_n, v_τ)
+    // у границы v = v0 + Δv = (d, 0, h); в плоскости поляризации: (v_n, v_τ)
     const d = prob.bc.d;
     const v0 = prob.v0 ?? [0, 0, 0];
-    const need: Vec2 = [d - v0[0], -(v0[1] * e0[0] + v0[2] * e0[1])];
-    if (Math.abs(v0[1] * e0[1] - v0[2] * e0[0]) > 1e-12)
-      throw new Error('Скорость среды впереди должна лежать в плоскости предварительного сдвига');
+    const h = prob.bc.type === 'velocity' ? prob.bc.h ?? 0 : 0;
+    const need: Vec2 = [d - v0[0], h * e0[1] - (v0[1] * e0[0] + v0[2] * e0[1])];
+    if (Math.abs(h * e0[0]) > 1e-12 || Math.abs(v0[1] * e0[1] - v0[2] * e0[0]) > 1e-12)
+      throw new Error('Скорости среды впереди и границы должны лежать в плоскости предварительного сдвига');
     end = (_X2, dv) => [dv[0] - need[0], dv[1] - need[1]];
   }
 
@@ -309,7 +310,8 @@ export function solveImpact(prob: ImpactProblem, forcePattern?: string): ImpactS
     // Δv = −ξf A rf − ξs B rs (правило Крамера)
     const d = (prob.bc as { d: number }).d;
     const v0 = prob.v0 ?? [0, 0, 0];
-    const need: Vec2 = [d - v0[0], -(v0[1] * e0[0] + v0[2] * e0[1])];
+    const h = prob.bc.type === 'velocity' ? prob.bc.h ?? 0 : 0;
+    const need: Vec2 = [d - v0[0], h * e0[1] - (v0[1] * e0[0] + v0[2] * e0[1])];
     const a11 = -xf * rf[0];
     const a12 = -xs * rs[0];
     const a21 = -xf * rf[1];
@@ -342,7 +344,7 @@ export function solveImpact(prob: ImpactProblem, forcePattern?: string): ImpactS
     // Тогда решение строится по волновым кривым метода фронтов (fronts.ts), который годится при любом
     // состоянии, включая ненапряжённое.
     const v0 = prob.v0 ?? [0, 0, 0];
-    const ch = chainFromWaveCurves(P, X0, [v0[0], v0[1] * e0[0] + v0[2] * e0[1]], prob.bc.d);
+    const ch = chainFromWaveCurves(P, X0, [v0[0], v0[1] * e0[0] + v0[2] * e0[1]], prob.bc.d, (prob.bc.h ?? 0) * e0[1]);
     if (ch) {
       const sol = assemble(prob, P, X0, eStar, ch, []);
       sol.warnings.unshift('Решение построено по волновым кривым (метод фронтов): перебор «ударная волна или гладкий веер» не дал допустимого решения.');
@@ -359,8 +361,8 @@ export function solveImpact(prob: ImpactProblem, forcePattern?: string): ImpactS
  * профилем-лестницей: каждый слабый скачок — две точки с одинаковым ξ. Так же представляются
  * составные волны и вырожденные вееры (разрывы со скоростями c₋, c₊ и полка p = 0 между ними).
  */
-function chainFromWaveCurves(P: Plane, X0: Vec2, v0: Vec2, d: number): ChainResult | null {
-  const res = boundaryProblem({ m: P.m }, { F: X0, v: v0 }, d, 1e-4);
+function chainFromWaveCurves(P: Plane, X0: Vec2, v0: Vec2, d: number, h: number): ChainResult | null {
+  const res = boundaryProblem({ m: P.m }, { F: X0, v: v0 }, d, 1e-4, h);
   if (!res) return null;
   const X: Vec2[] = [X0];
   const dv: Vec2[] = [];
@@ -405,7 +407,7 @@ function chainFromWaveCurves(P: Plane, X0: Vec2, v0: Vec2, d: number): ChainResu
     X.push([...b.F] as Vec2);
     a = b;
   }
-  const err = Math.hypot(a.v[0] - d, a.v[1]);
+  const err = Math.hypot(a.v[0] - d, a.v[1] - h);
   return { pattern: waves.map((w) => (w.kind === 'shock' ? 'S' : 'R')).join(''), x: [], residual: err, X: X as [Vec2, Vec2, Vec2], dv: dv as [Vec2, Vec2], waves };
 }
 

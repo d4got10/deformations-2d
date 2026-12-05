@@ -168,6 +168,18 @@ try {
     await page.screenshot({ path: `${outDir}/series-${scheme}.png`, fullPage: true });
     if (!(await page.locator('#s-scene').isVisible())) fail('2D-сечение серии не видно');
 
+    // Редактирование h на оставшейся странице и расчёт чисто касательного воздействия.
+    await page.uncheck('#s-until-quiet');
+    await page.selectOption('#s-pulse-preset', 'Чисто сдвиговый удар (d = 0)');
+    const shearInput = page.getByRole('spinbutton', { name: 'касательная скорость h удара 1', exact: true });
+    await shearInput.fill('-0.001');
+    await shearInput.dispatchEvent('change');
+    await page.waitForFunction(() => window.__series.computing === 0 && window.__series.pulses[0].h === -0.001 && window.__series.res.frames.at(-1).ub3 < 0, null, { timeout: 60000 });
+    if (await page.evaluate(() => Math.abs(window.__series.res.shearKinematicError) > 1e-6)) fail('касательное воздействие: нарушен сдвиговый баланс');
+    await page.selectOption('#s-field', 'v3');
+    if (!(await page.locator('#s-boundary').innerText()).includes('h = v3/c1')) fail('нет графика касательной скорости');
+    await page.screenshot({ path: `${outDir}/series-shear-${scheme}.png`, fullPage: false });
+
     // Удалённые режимы и навигация больше не присутствуют в DOM.
     if (await page.locator('[role=tab], #page-impact, #page-load, #i-scene, #i-view-3d, #s-view-3d, #i-3d, #s-3d').count())
       fail('обнаружен удалённый интерфейс');

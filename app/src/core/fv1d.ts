@@ -1,22 +1,24 @@
 /**
  * Нестационарный численный решатель одномерной задачи (глава 2 без предположения автомодельности):
- * серия нормальных ударов по границе x1 = 0 предварительно деформированного полупространства.
+ * серия нормальных и касательных воздействий по границе x1 = 0 предварительно деформированного полупространства.
  *
  * Безразмерные переменные: x̂ = x1/L, t̂ = c1 t/L, F = (p, g, s) = (u1,1, u2,1, u3,1), v̂ = v/c1,
  * T̂ = σ_i1/(λ+2μ). Система законов сохранения (ρ c1² = λ+2μ):
  *     ∂F/∂t̂ = ∂v̂/∂x̂,     ∂v̂/∂t̂ = ∂T̂(F)/∂x̂.
  * Схема: конечные объёмы, MUSCL (minmod) + поток Русанова, SSP-RK2. Граница x̂ = 0 — заданная скорость
- * v̂*(t̂) = (d(t̂), 0, 0) через зеркальные фиктивные ячейки (v_g = 2v* − v, F_g = F); справа —
+ * v̂*(t̂) = (d(t̂), 0, h(t̂)) через зеркальные фиктивные ячейки (v_g = 2v* − v, F_g = F); справа —
  * свободный выход. Ударные волны схема выделяет сама (численная вязкость обеспечивает допустимость).
  */
 import type { Material } from './material.ts';
 import { type Vec3, energy1d } from './material1d.ts';
 
-/** Импульс: граница движется вглубь со скоростью d·c1 при t̂ ∈ [start, start + duration). */
+/** Импульс: скорость границы (d·c1, 0, h·c1) при t̂ ∈ [start, start + duration). */
 export interface Pulse {
   start: number;
   duration: number;
   d: number;
+  /** Касательная скорость v3/c1; отсутствующее значение эквивалентно нулю. */
+  h?: number;
 }
 
 export interface SeriesProblem {
@@ -41,6 +43,8 @@ export interface SeriesFrame {
   U: Float32Array;
   /** Перемещение границы u1(0, t) (в единицах L). */
   ub: number;
+  /** Касательное перемещение границы u3(0,t)/L. */
+  ub3: number;
 }
 
 export interface SeriesResult {
@@ -49,16 +53,26 @@ export interface SeriesResult {
   frames: SeriesFrame[];
   /** Баланс: кинематика — ∫(F − F0)dx + ∫v* dt (должно быть ≈ 0, точно для схемы). */
   kinematicError: number;
+  shearKinematicError: number;
   /** Энергия: работа границы, прирост энергии среды, численно рассеянная энергия. */
   work: number;
   energyGain: number;
   steps: number;
 }
 
-export function boundaryVelocity(pulses: Pulse[], t: number): number {
+/** Суммарные нормальная и касательная скорости всех активных импульсов. */
+export function boundaryMotion(pulses: Pulse[], t: number): [number, number] {
   let d = 0;
-  for (const p of pulses) if (t >= p.start && t < p.start + p.duration) d += p.d;
-  return d;
+  let h = 0;
+  for (const p of pulses) if (t >= p.start && t < p.start + p.duration) {
+    d += p.d;
+    h += p.h ?? 0;
+  }
+  return [d, h];
+}
+
+export function boundaryVelocity(pulses: Pulse[], t: number): number {
+  return boundaryMotion(pulses, t)[0];
 }
 
 /** Напряжения T = (σ11, σ21, σ31) без выделения памяти (модель (1.9)). */
@@ -104,7 +118,8 @@ export function simulate(prob: SeriesProblem, onProgress?: (fraction: number) =>
   const TR = new Float64Array(3);
   const L = new Float64Array(6);
   const Rr = new Float64Array(6);
-  let boundaryT1 = 0; // напряжение σ11 на границе (из потока) — для работы
+  let boundaryT1 = 0; // напряжения σ11 и σ31 на границе (из потока) — для работы
+  let boundaryT3 = 0;
   // Активная часть отрезка: правее последней ячейки, отличной от начального состояния (с допуском
   // 1e-30), все ячейки равны F0 и их правая часть — тождественный ноль, поэтому их можно не считать.
   // Шаблон схемы за шаг (две стадии RK) расширяет возмущение не более чем на 4 ячейки — берём запас 8.
@@ -112,14 +127,14 @@ export function simulate(prob: SeriesProblem, onProgress?: (fraction: number) =>
   let Ne = N;
   let last = -1; // последняя возмущённая ячейка
 
-  const fillGhosts = (W: Float64Array[], vstar: number) => {
+  const fillGhosts = (W: Float64Array[], vstar: number, hstar: number) => {
     for (let j = 0; j < G; j++) {
       const src = G + j;
       const dst = G - 1 - j;
       for (let k = 0; k < 3; k++) W[k][dst] = W[k][src];
       W[3][dst] = 2 * vstar - W[3][src];
       W[4][dst] = -W[4][src];
-      W[5][dst] = -W[5][src];
+      W[5][dst] = 2 * hstar - W[5][src];
       if (Ne === N) {
         const srcR = G + N - 1 - j;
         const dstR = G + N + j;
@@ -129,8 +144,8 @@ export function simulate(prob: SeriesProblem, onProgress?: (fraction: number) =>
   };
 
   /** Правая часть dU/dt; возвращает максимальную скорость. */
-  const rhs = (W: Float64Array[], vstar: number): number => {
-    fillGhosts(W, vstar);
+  const rhs = (W: Float64Array[], vstar: number, hstar: number): number => {
+    fillGhosts(W, vstar, hstar);
     let amax = 0;
     const iEnd = Math.min(M, G + Ne + G);
     for (let i = 0; i < iEnd; i++) {
@@ -156,7 +171,7 @@ export function simulate(prob: SeriesProblem, onProgress?: (fraction: number) =>
         flux[k][i] = 0.5 * (-L[3 + k] - Rr[3 + k]) - 0.5 * a * (Rr[k] - L[k]);
         flux[3 + k][i] = 0.5 * (-TL[k] - TR[k]) - 0.5 * a * (Rr[3 + k] - L[3 + k]);
       }
-      if (i === G - 1) boundaryT1 = -flux[3][i];
+      if (i === G - 1) { boundaryT1 = -flux[3][i]; boundaryT3 = -flux[5][i]; }
     }
     for (let k = 0; k < 6; k++) for (let i = G; i < G + Ne; i++) R[k][i] = -(flux[k][i] - flux[k][i - 1]) / dx;
     return amax;
@@ -167,7 +182,7 @@ export function simulate(prob: SeriesProblem, onProgress?: (fraction: number) =>
   let nextFrame = 0;
   let t = 0;
   let ub = 0;
-  let kinInt = 0; // ∫ v* dt
+  let ub3 = 0;
   let work = 0;
   const W0 = energy1d(m, F0);
   const energy = (W: Float64Array[]) => {
@@ -178,14 +193,14 @@ export function simulate(prob: SeriesProblem, onProgress?: (fraction: number) =>
   const snap = () => {
     const A = new Float32Array(6 * N);
     for (let k = 0; k < 6; k++) for (let i = 0; i < N; i++) A[k * N + i] = U[k][G + i];
-    frames.push({ t, U: A, ub });
+    frames.push({ t, U: A, ub, ub3 });
   };
   const breakTimes = prob.pulses.flatMap((p) => [p.start, p.start + p.duration]).filter((x) => x > 0 && x < tEnd);
   let steps = 0;
   snap();
   nextFrame = 1;
   while (t < tEnd - 1e-12) {
-    const v0 = boundaryVelocity(prob.pulses, t + 1e-12);
+    const [v0, h0] = boundaryMotion(prob.pulses, t + 1e-12);
     for (let i = Math.min(N - 1, last + 8); i > last; i--) {
       const j = G + i;
       if (Math.abs(U[0][j] - F0[0]) > 1e-30 || Math.abs(U[1][j] - F0[1]) > 1e-30 || Math.abs(U[2][j] - F0[2]) > 1e-30 || Math.abs(U[3][j]) > 1e-30 || Math.abs(U[4][j]) > 1e-30 || Math.abs(U[5][j]) > 1e-30) {
@@ -194,19 +209,19 @@ export function simulate(prob: SeriesProblem, onProgress?: (fraction: number) =>
       }
     }
     Ne = Math.min(N, last + 1 + 8);
-    const amax = rhs(U, v0);
+    const amax = rhs(U, v0, h0);
     let dt = (cfl * dx) / amax;
     const tFrame = (nextFrame * tEnd) / (nF - 1);
     // не перешагивать моменты включения/выключения импульсов и кадры
     for (const b of [...breakTimes, tFrame, tEnd]) if (b > t + 1e-12 && t + dt > b) dt = b - t;
     // SSP-RK2 (граничная скорость постоянна на шаге)
-    const tb1 = boundaryT1;
+    const power1 = -v0 * boundaryT1 - h0 * boundaryT3;
     for (let k = 0; k < 6; k++) for (let i = G; i < G + Ne; i++) U1[k][i] = U[k][i] + dt * R[k][i];
-    rhs(U1, v0);
-    const tb2 = boundaryT1;
+    rhs(U1, v0, h0);
+    const power2 = -v0 * boundaryT1 - h0 * boundaryT3;
     for (let k = 0; k < 6; k++) for (let i = G; i < G + Ne; i++) U[k][i] = 0.5 * (U[k][i] + U1[k][i] + dt * R[k][i]);
-    work += dt * v0 * -0.5 * (tb1 + tb2); // мощность: −σ11(0)·v*
-    kinInt += dt * v0;
+    work += dt * 0.5 * (power1 + power2); // −σ11·v1 − σ31·v3
+    ub3 += dt * h0;
     ub += dt * v0;
     t += dt;
     steps++;
@@ -217,12 +232,14 @@ export function simulate(prob: SeriesProblem, onProgress?: (fraction: number) =>
     }
   }
   let kin = 0;
-  for (let i = G; i < G + N; i++) kin += (U[0][i] - F0[0]) * dx;
+  let kin3 = 0;
+  for (let i = G; i < G + N; i++) { kin += (U[0][i] - F0[0]) * dx; kin3 += (U[2][i] - F0[2]) * dx; }
   return {
     N,
     dx,
     frames,
-    kinematicError: kin + kinInt,
+    kinematicError: kin + ub,
+    shearKinematicError: kin3 + ub3,
     work,
     energyGain: energy(U),
     steps,

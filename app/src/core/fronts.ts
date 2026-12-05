@@ -1,5 +1,5 @@
 /**
- * Метод волновых фронтов для серии нормальных ударов (по построениям главы 2 диссертации).
+ * Метод волновых фронтов для серии нормальных и касательных воздействий (по построениям главы 2 диссертации).
  *
  * Решение — кусочно-постоянное: между плоскими фронтами состояние (p, s, v1, v3) постоянно.
  * На каждом фронте выполняются условия на разрывах (2.40)–(2.42):
@@ -16,7 +16,7 @@
  * иначе — простая волна, которая представляется пучком слабых фронтов, каждый из которых
  * тоже точно удовлетворяет условиям на разрыве (стандартная техника «front tracking»).
  *
- * Ограничение: нормальный удар, предварительный сдвиг в плоскости x1x3 (g0 = 0) — тогда
+ * Ограничение: скорость границы и предварительный сдвиг лежат в плоскости x1x3 (g0 = 0) — тогда
  * все волны поляризованы в этой плоскости и нейтральная волна не возникает.
  */
 import type { Material } from './material.ts';
@@ -24,7 +24,7 @@ import { type Vec3, energy1d, traction } from './material1d.ts';
 import { solveLinear } from './newton.ts';
 import type { Pulse } from './fv1d.ts';
 import { solveImpact } from './impact.ts';
-import { boundaryVelocity } from './fv1d.ts';
+import { boundaryMotion } from './fv1d.ts';
 
 type V2 = [number, number];
 
@@ -92,6 +92,7 @@ export interface FrontsFrame {
   speeds: number[];
   states: State[];
   ub: number;
+  ub3: number;
   /**
    * Принадлежность фронтов пучкам простых волн: соседние фронты с одинаковым номером ≥ 0 — лучи
    * одного центрированного пучка (одно семейство, общее место и время рождения); −1 — отдельный фронт.
@@ -108,6 +109,7 @@ export interface FrontsResult {
   warnings: string[];
   /** Балансы на конечный момент: кинематика, энергия (работа границы, прирост энергии, диссипация на фронтах). */
   kinematicError: number;
+  shearKinematicError: number;
   work: number;
   energyGain: number;
   dissipation: number;
@@ -485,19 +487,27 @@ function basis(c: Ctx, X: V2) {
 }
 
 /**
- * Краевая задача §2.3: у границы задана скорость (d, 0); впереди состояние a (может двигаться).
+ * Краевая задача §2.3: у границы задана скорость (d, h); впереди состояние a (может двигаться).
  * Возвращает волны, бегущие вглубь (быстрая, затем медленная).
  */
-export function boundaryProblem(c: Ctx, a: State, d: number, fanStep: number): { fast: WaveOut; slow: WaveOut } | null {
+export function boundaryProblem(c: Ctx, a: State, d: number, fanStep: number, h = 0): { fast: WaveOut; slow: WaveOut } | null {
+  // При нулевом сдвиге знак собственного вектора вырожден. Используем симметрию
+  // относительно x3 → −x3, чтобы оба знака касательного воздействия решались одинаково.
+  if (a.F[1] === 0 && h < a.v[1]) {
+    const reflect = (q: State): State => ({ F: [q.F[0], -q.F[1]], v: [q.v[0], -q.v[1]] });
+    const res = boundaryProblem(c, reflect(a), d, fanStep, -h);
+    const mirror = (w: WaveOut): WaveOut => ({ behind: reflect(w.behind), pieces: w.pieces.map(p => ({ ...p, behind: reflect(p.behind) })) });
+    return res ? { fast: mirror(res.fast), slow: mirror(res.slow) } : null;
+  }
   let split = false;
   const run = (e: number[], n: number[]) => {
     const w1 = wave(c, a, 'fast', 1, e[0], n[0], split);
     const w2 = wave(c, w1.behind, 'slow', 1, e[1], n[1], split);
     return { w1, w2 };
   };
-  // линеаризация: Δv = −cf α rf − cs β rs = (d − v1, −v3)
+  // линеаризация: Δv = −cf α rf − cs β rs = (d − v1, h − v3)
   const B = basis(c, a.F);
-  const need: V2 = [d - a.v[0], -a.v[1]];
+  const need: V2 = [d - a.v[0], h - a.v[1]];
   const A = [
     [-B.cf * B.rf[0], -B.cs * B.rs[0]],
     [-B.cf * B.rf[1], -B.cs * B.rs[1]],
@@ -524,7 +534,7 @@ export function boundaryProblem(c: Ctx, a: State, d: number, fanStep: number): {
     return null;
   };
   const attempt = () => {
-    let sol = okSol(solveFor([d, 0], g));
+    let sol = okSol(solveFor([d, h], g));
     // сошлось, но к недопустимой ударной волне — нужна составная волна, сразу к разбиению
     if (!sol && rejected && !split) return null;
     if (!sol) {
@@ -534,18 +544,18 @@ export function boundaryProblem(c: Ctx, a: State, d: number, fanStep: number): {
       let ok = true;
       for (let k = 1; k <= 16 && ok; k++) {
         const lam = k / 16;
-        const target: V2 = [(1 - lam) * a.v[0] + lam * d, (1 - lam) * a.v[1]];
+        const target: V2 = [(1 - lam) * a.v[0] + lam * d, (1 - lam) * a.v[1] + lam * h];
         const sk = solveFor(target, e);
         if (!sk) ok = false;
         else e = sk.e;
       }
-      if (ok) sol = okSol(solveFor([d, 0], e));
+      if (ok) sol = okSol(solveFor([d, h], e));
     }
     if (!sol) {
       // Начальное приближение из автомодельного решения главы 2 (impact.ts): амплитуды — проекции
       // скачков между его зонами на собственные векторы семейств.
       try {
-        const ex = solveImpact({ material: c.m, F0: [a.F[0], 0, a.F[1]], v0: [a.v[0], 0, a.v[1]], bc: { type: 'velocity', d }, noWaveCurves: true });
+        const ex = solveImpact({ material: c.m, F0: [a.F[0], 0, a.F[1]], v0: [a.v[0], 0, a.v[1]], bc: { type: 'velocity', d, h }, noWaveCurves: true });
         if (ex) {
           const zs = ex.zones.map((z) => [z.F[0], z.F[2]] as V2);
           const iFast = ex.waves.findIndex((w) => w.family === 'fast');
@@ -558,7 +568,7 @@ export function boundaryProblem(c: Ctx, a: State, d: number, fanStep: number): {
             const sgn = ex.waves[i].kind === 'fan' ? -1 : 1;
             return sgn * Math.abs((B0[0] - A0[0]) * r[0] + (B0[1] - A0[1]) * r[1]);
           };
-          sol = okSol(solveFor([d, 0], [proj(iFast, 'fast'), proj(iSlow, 'slow')]));
+          sol = okSol(solveFor([d, h], [proj(iFast, 'fast'), proj(iSlow, 'slow')]));
         }
       } catch {
         /* остаётся null */
@@ -710,6 +720,7 @@ function trackOnce(prob: FrontsProblem): FrontsResult {
   const warnings: string[] = [];
   let t = 0;
   let ub = 0;
+  let ub3 = 0;
   let events = 0;
   let maxFronts = 0;
   let merges = 0;
@@ -729,11 +740,12 @@ function trackOnce(prob: FrontsProblem): FrontsResult {
   };
   const advance = (dt: number) => {
     for (const f of fronts) f.x += f.speed * dt;
-    const d = boundaryVelocity(prob.pulses, t + 1e-13);
-    // работа границы: мощность −σ11(0)·v1 (σ — у границы, состояние states[0])
+    const [d, h] = boundaryMotion(prob.pulses, t + 1e-13);
+    // работа границы: мощность −σ11(0)·v1 − σ31(0)·v3 (σ — у границы, состояние states[0])
     const T0 = T2(c, states[0].F);
-    work += -T0[0] * d * dt;
+    work += (-T0[0] * d - T0[1] * h) * dt;
     ub += d * dt;
+    ub3 += h * dt;
     // диссипация на ударных фронтах (2.45): D = [T·v] + G[W + ½v²] (впереди − позади, по направлению движения)
     for (let i = 0; i < fronts.length; i++) {
       const f = fronts[i];
@@ -795,8 +807,8 @@ function trackOnce(prob: FrontsProblem): FrontsResult {
   };
 
   /** Волны краевой задачи (бегут вправо), упорядоченные слева направо, с состоянием справа от каждого фронта. */
-  const boundaryWaves = (a: State, d: number) => {
-    const res = boundaryProblem(c, a, d, fanStep);
+  const boundaryWaves = (a: State, d: number, h: number) => {
+    const res = boundaryProblem(c, a, d, fanStep, h);
     if (!res) return null;
     // от границы: состояние у границы = res.slow.behind; затем фронты медленной волны (от заднего к переднему),
     // затем быстрой. Для фронта k: справа от него — состояние «впереди» этого фронта.
@@ -835,18 +847,18 @@ function trackOnce(prob: FrontsProblem): FrontsResult {
     return ids;
   };
   const snapshot = () =>
-    frames.push({ t, xs: fronts.map((f) => f.x), speeds: fronts.map((f) => f.speed), states: states.map((s) => ({ F: [...s.F] as V2, v: [...s.v] as V2 })), ub, fan: fanIds() });
+    frames.push({ t, xs: fronts.map((f) => f.x), speeds: fronts.map((f) => f.speed), states: states.map((s) => ({ F: [...s.F] as V2, v: [...s.v] as V2 })), ub, ub3, fan: fanIds() });
 
   // начальная краевая задача
   const changes = [...new Set(prob.pulses.flatMap((p) => [p.start, p.start + p.duration]))].filter((x) => x >= 0 && x < prob.tEnd).sort((a, b) => a - b);
   let nextFrame = 0;
   const appliedBc = new Set<number>();
   const applyBoundary = () => {
-    const d = boundaryVelocity(prob.pulses, t + 1e-13);
-    const bw = boundaryWaves(states[0], d);
+    const [d, h] = boundaryMotion(prob.pulses, t + 1e-13);
+    const bw = boundaryWaves(states[0], d, h);
     if (!bw) {
       warnings.push(`t = ${t.toFixed(4)}: краевая задача не решена`);
-      if ((globalThis as any).__dbg) console.log('BPFAIL', JSON.stringify({ a: states[0], d }));
+      if ((globalThis as any).__dbg) console.log('BPFAIL', JSON.stringify({ a: states[0], d, h }));
       return;
     }
     insertWaves(0, 0, bw.left, bw.seq, states[0]);
@@ -992,10 +1004,12 @@ function trackOnce(prob: FrontsProblem): FrontsResult {
   const last = frames.at(-1)!;
   const xEndInt = Number.isFinite(xMax) ? xMax : (last.xs.at(-1) ?? 0) + 1;
   let kin = 0;
+  let kin3 = 0;
   for (let i = 0; i < last.states.length; i++) {
     const xa = i === 0 ? 0 : last.xs[i - 1];
     const xb = i < last.xs.length ? last.xs[i] : xEndInt;
     kin += (last.states[i].F[0] - F0[0]) * (xb - xa);
+    kin3 += (last.states[i].F[1] - F0[1]) * (xb - xa);
   }
   let en = 0;
   for (let i = 0; i < last.states.length; i++) {
@@ -1011,7 +1025,7 @@ function trackOnce(prob: FrontsProblem): FrontsResult {
   if (fronts.length && fronts[0].speed < 0) nextInteraction = Math.min(nextInteraction, t + fronts[0].x / -fronts[0].speed);
   const xFar = Math.max(0, ...segments.map((sg) => Math.max(sg.x0, sg.x1)));
   const xView = Number.isFinite(xMax) ? Math.min(xMax, 1) : Math.max(1e-3, xFar * 1.04);
-  return { frames, segments, events, maxFronts, warnings, kinematicError: kin + last.ub, work, energyGain: en, dissipation, merges, mergeResidual, absorbed, fallbacks, linearPasses, nextInteraction, tEnd: t, xView, tQuiet };
+  return { frames, segments, events, maxFronts, warnings, kinematicError: kin + last.ub, shearKinematicError: kin3 + last.ub3, work, energyGain: en, dissipation, merges, mergeResidual, absorbed, fallbacks, linearPasses, nextInteraction, tEnd: t, xView, tQuiet };
 }
 
 /** Состояние в точке x кадра. */
