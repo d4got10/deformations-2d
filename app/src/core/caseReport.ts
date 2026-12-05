@@ -4,10 +4,10 @@ import type { FrontsResult } from './fronts.ts';
 import type { SeriesResult } from './fv1d.ts';
 
 export const CASE_REPORT_VERSION = 1;
-export const SOLVER_REVISION = 'characteristics-fancheck-4';
+export const SOLVER_REVISION = 'semianalytic-packets-1';
 
 export interface CaseInput {
-  method: 'characteristics' | 'fronts' | 'hybrid' | 'fv';
+  method: 'semianalytic' | 'characteristics' | 'fronts' | 'hybrid' | 'fv';
   /** Именно эти параметры были отправлены решателю, а не текущие значения в форме. */
   problem: object;
   match?: object | null;

@@ -36,6 +36,7 @@ import { type Fam, type Segment, type State, boundaryProblem, riemannProblem, tr
 import { solveLinear } from './newton.ts';
 import { profileAt, solveImpact, type ImpactSolution } from './impact.ts';
 import { traceFace, type AcousticMatrix } from './characteristics.ts';
+import { planAnalytic, analyticNodes, analyticAverage, analyticBalances, analyticBoundaryIntegrals, type AnalyticDiagnostics, type AnalyticPlan } from './semianalytic.ts';
 
 export interface HybridProblem {
   material: Material;
@@ -60,6 +61,8 @@ export interface HybridProblem {
   maxSteps?: number;
   /** Характеристическое трассирование в гладких областях (эксперимент). */
   smoothMethod?: 'fv' | 'characteristics';
+  /** Сохранять независимо распространяющиеся автомодельные пакеты до их первой встречи. */
+  semianalytic?: boolean;
 }
 
 /** Кадр: кусочно-линейное решение по узлам; на выделенном фронте два узла с одинаковым x. */
@@ -106,6 +109,7 @@ export interface HybridResult {
   fallbackFaces?: number;
   /** До какого момента применялся допустимый автомодельный профиль, без сеточного размазывания. */
   initialAnalyticUntil?: number;
+  analytic?: AnalyticDiagnostics;
   /** Диагностика только принятых шагов характеристического сопровождения фронтов. */
   frontChecks?: { fits: number; sonicFits: number; maxRHResidual: number; maxSonicResidual: number; minDissipationMargin: number };
 }
@@ -207,7 +211,7 @@ const minmod = (a: number, b: number) => (a * b <= 0 ? 0 : Math.abs(a) < Math.ab
 export function solveHybrid(prob: HybridProblem, onProgress?: (fraction: number) => void): HybridResult {
   // Гладкие волны могут взаимодействовать, даже когда выделенные фронты разошлись.
   // Для характеристического режима не используем дорогой пробный расчёт вееров разрывами.
-  if (prob.smoothMethod === 'characteristics' || !prob.untilQuiet) return run(prob, prob.length ?? 1, prob.tEnd, onProgress);
+  if (prob.semianalytic || prob.smoothMethod === 'characteristics' || !prob.untilQuiet) return run(prob, prob.length ?? 1, prob.tEnd, onProgress);
   // те же отрезок и время, что у метода фронтов «до затухания» (грубый шаг веера — нужны лишь размеры)
   const fr = trackFronts({ material: prob.material, F0: prob.F0, pulses: prob.pulses, tEnd: prob.tEnd, frames: 2, untilQuiet: true, maxTime: prob.maxTime, fanStep: Math.max(prob.fanStep ?? 0, 1e-3) });
   onProgress?.(0.05);
@@ -219,10 +223,11 @@ export function solveHybrid(prob: HybridProblem, onProgress?: (fraction: number)
 
 function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fraction: number) => void): HybridResult {
   const mat = prob.material;
-  const characteristic = prob.smoothMethod === 'characteristics';
+  const characteristic = prob.semianalytic || prob.smoothMethod === 'characteristics';
   let characteristicFaces = 0;
   let initialExact: ImpactSolution | null = null;
   let initialAnalyticUntil = 0;
+  let analytic: AnalyticPlan | undefined;
   let fallbackFaces = 0;
   const frontChecks = { fits: 0, sonicFits: 0, maxRHResidual: 0, maxSonicResidual: 0, minDissipationMargin: Infinity };
   const c = { m: mat, continuousFans: characteristic };
@@ -1072,7 +1077,7 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
   const frameTime = (k: number) => (k * tEnd) / (nF - 1);
   snapshot();
   nextFrame = 1;
-  handleEventsAt();
+  if (!prob.semianalytic) handleEventsAt();
 
   // При постоянной начальной скорости границы волны из одной точки автомодельны.
   // Если удалось получить допустимое решение (2.34)–(2.42), сохраняем непрерывный
@@ -1144,7 +1149,72 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
     onProgress?.(t/tEnd);
     handleEventsAt();
   };
-  if (characteristic && initialExact && !failure) seed(initialExact);
+  if (prob.semianalytic) {
+    analytic = planAnalytic(prob, L);
+    const a = analytic;
+    const tt = a.diagnostics.until;
+    initialAnalyticUntil = tt;
+    if (tt > 0) {
+      const makeFrame = (time: number): HybridFrame => {
+        const nodes = analyticNodes(a, time, L);
+        const b = analyticBoundaryIntegrals(a, mat, time);
+        return {t:time, ub:b.ub, ub3:b.ub3,
+          xs:Float64Array.from(nodes.map(n=>n.x)),
+          W:Float32Array.from(nodes.flatMap(n=>[n.w[0]-p0,n.w[1]-s0,n.w[2],n.w[3]])),
+          fronts:a.diagnostics.waves.filter(w=>w.kind==='shock' && w.born<time).map(w=>({
+            x:Math.min(L,w.lo*(time-w.born)), G:w.lo, fam:w.fam, kind:'shock', sonic:w.sonic
+          }))};
+      };
+      frames[0] = makeFrame(0);
+      while (nextFrame < nF && frameTime(nextFrame) <= tt + 1e-13) {
+        frames.push(makeFrame(Math.min(tt,frameTime(nextFrame))));
+        nextFrame++;
+      }
+      // Кадр в точный момент перехода, даже если он между временными слоями вывода.
+      if (frames.at(-1)!.t < tt-1e-13) frames.push(makeFrame(tt));
+      t=tt;
+      const b=analyticBalances(a,mat,t,L);
+      ub=b.ub; ub3=b.ub3; work=b.work; shockDiss=b.shockDiss;
+      const last=a.launches.at(-1);
+      dCur=last?.d??0; hCur=last?.h??0;
+      for(const change of changes) if(change<t) applied.add(change);
+      for(const launch of a.launches){
+        log.push({t:launch.t,x:0,type:'boundary',left:toState(launch.before),d:launch.d,h:launch.h,
+          waves:launch.waves.map(w=>({fam:w.fam,dir:1,kind:w.kind==='fan'?'simple':'shock',
+            G:(w.lo+w.hi)/2,strength:Math.hypot(w.left[0]-w.right[0],w.left[1]-w.right[1]),
+            tracked:w.kind==='shock',L:toState(w.left),R:toState(w.right),sonic:w.sonic}))});
+        events++;
+      }
+      fronts=a.diagnostics.waves.filter(w=>w.kind==='shock' && w.born<t).map(w=>({
+        x:Math.min(L,w.lo*(t-w.born)),G:w.lo,fam:w.fam,m:mOf(w.fam,1),
+        wm:[...w.left],wp:[...w.right],kind:'shock',born:w.born,sonic:w.sonic,
+        segX:0,segT:w.born,segG:w.lo,px:Math.min(L,w.lo*(t-w.born)),pt:t
+      }));
+      // Одновременное касание может дать одинаковые координаты округлённо.
+      for(let i=1;i<fronts.length;i++) fronts[i].x=Math.max(fronts[i-1].x,fronts[i].x);
+      maxFronts=fronts.length;
+      const nodes=analyticNodes(a,t,L);
+      regions=Array.from({length:fronts.length+1},(_,i)=>{
+        const l=leftWall(i),r=rightWall(i);
+        if(r-l<0.5*h) {
+          const q=analyticAverage(nodes,l,r);
+          const reg=passive(i>0?fronts[i-1].wp:last?.after??U0,i<fronts.length?fronts[i].wm:U0);
+          reg.Q=q.map(v=>v*(r-l)) as V4;
+          return reg;
+        }
+        return uniform(l,r,analyticAverage(nodes,l,r));
+      });
+      for(let i=0;i<regions.length;i++){
+        normalize(i);
+        const r=regions[i];
+        if(!r.passive)for(let j=0;j<r.n;j++)r.U.set(analyticAverage(nodes,r.xs[j],r.xs[j+1]),4*j);
+      }
+      // На полностью аналитическом интервале проекция на сетку нужна
+      // только для общего формата решателя. Балансы считаются по профилю.
+      onProgress?.(t/tEnd);
+    }
+    if (t < tEnd-1e-13) handleEventsAt();
+  } else if (characteristic && initialExact && !failure) seed(initialExact);
 
   let restructureT = -1, restructureCount = 0;
   while (!failure && t < tEnd - 1e-13 && steps < maxSteps) {
@@ -1496,6 +1566,10 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
       en += (energy1d(mat, [r.U[o], 0, r.U[o + 1]]) - W0 + 0.5 * (r.U[o + 2] ** 2 + r.U[o + 3] ** 2)) * len;
     }
   });
+  if (analytic && steps===0 && t===analytic.diagnostics.until) {
+    const b=analyticBalances(analytic,mat,t,L);
+    kin=b.kinematicError-ub; kin3=b.shearKinematicError-ub3; en=b.energyGain;
+  }
   void merges;
   return {
     frames,
@@ -1516,10 +1590,11 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
     cellsPerL: N / L,
     N,
     log,
-    smoothMethod: prob.smoothMethod ?? 'fv',
+    smoothMethod: characteristic ? 'characteristics' : 'fv',
     characteristicFaces,
     fallbackFaces,
     initialAnalyticUntil,
+    analytic: analytic?.diagnostics,
     frontChecks: characteristic ? { ...frontChecks, minDissipationMargin: frontChecks.fits ? frontChecks.minDissipationMargin : 0 } : undefined,
   };
 }

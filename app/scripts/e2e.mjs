@@ -35,8 +35,13 @@ try {
 
     // Серия ударов открывается сразу, без переключения вкладок.
     if (!(await page.locator('#s-scene').isVisible())) fail('серия ударов не открылась при загрузке');
-    await page.waitForFunction(() => window.__series?.hyb?.smoothMethod === 'characteristics' && window.__series.computing === 0, null, { timeout: 60000 });
-    if ((await page.locator('#s-method').inputValue()) !== 'characteristics') fail('по умолчанию не выбран метод характеристик');
+    await page.waitForFunction(() => window.__series?.hyb?.analytic && window.__series.computing === 0, null, { timeout: 60000 });
+    if ((await page.locator('#s-method').inputValue()) !== 'semianalytic') fail('по умолчанию не выбран полуаналитический метод');
+    const analytic = await page.evaluate(() => ({ a: window.__series.hyb.analytic, steps: window.__series.hyb.steps }));
+    if (analytic.a.reason !== 'horizon' || analytic.a.launches !== 6 || analytic.steps !== 0) fail('стандартная одноосная серия не рассчитана автомодельно');
+    await page.screenshot({path: `${outDir}/series-semianalytic-${scheme}.png`, fullPage: false});
+    await page.selectOption('#s-method', 'characteristics');
+    await page.waitForFunction(() => window.__series?.hyb?.smoothMethod === 'characteristics' && !window.__series.hyb.analytic && window.__series.computing === 0, null, { timeout: 60000 });
     if (await page.evaluate(() => window.__series.hyb.segments.some(s => s.kind !== 'shock'))) fail('в характеристическом режиме найден искусственный фронт веера');
     if (!(await page.locator('#s-t-end').isEnabled())) fail('нет настройки горизонта характеристик');
     await page.screenshot({ path: `${outDir}/series-characteristics-${scheme}.png`, fullPage: false });

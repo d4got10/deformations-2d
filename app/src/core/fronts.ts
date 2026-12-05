@@ -243,7 +243,7 @@ function hugoniot(c: Ctx, Xa: V2, f: Fam, eps: number, R?: { r: V2 }): { Xb: V2;
 
 interface WaveOut {
   /** Фронты волны от переднего (ближе к «впереди») к заднему, с состояниями позади каждого. */
-  pieces: { G: number; behind: State; kind: 'shock' | 'simple' }[];
+  pieces: { G: number; behind: State; kind: 'shock' | 'simple'; /** Границы шага интегральной кривой RK4, не разрыв. */ fanXi?: [number, number] }[];
   behind: State;
 }
 
@@ -296,7 +296,7 @@ function continuousFan(c: Ctx, a: State, f: Fam, dir: 1 | -1, eps: number, n: nu
     if (Math.hypot(...F) < 1e-10 || (cur.F[0]*F[0] + cur.F[1]*F[1] < 0)) return null;
     cur = { F, v };
     orientation = end.r;
-    pieces.push({ G: dir * (previousSpeed + end.c) / 2, kind: 'simple', behind: cur });
+    pieces.push({ G: dir * (previousSpeed + end.c) / 2, kind: 'simple', behind: cur, fanXi: [dir * previousSpeed, dir * end.c] });
     previousSpeed = end.c;
   }
   if (Math.abs(initialSpeed - previousSpeed) < 1e-8 * initialSpeed) return null; // линейно вырожденная волна
