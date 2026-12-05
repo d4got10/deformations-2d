@@ -12,6 +12,7 @@ import type { Material } from './material.ts';
 import { energy1d, traction, type Vec3 } from './material1d.ts';
 import { boundaryMotion, type Pulse } from './fv1d.ts';
 import { boundaryProblem, riemannProblem, type Fam, type State } from './fronts.ts';
+import { characteristicSpeeds } from './shockBirth.ts';
 import { solveImpact, type ImpactSolution } from './impact.ts';
 
 export type WaveState = [number, number, number, number];
@@ -55,6 +56,8 @@ export interface AnalyticDiagnostics {
   discontinuities: number;
   maxRHResidual: number;
   interactions: number;
+  /** Разрывы с особым нулевым состоянием, где обычная проверка Лакса неприменима. */
+  singularDiscontinuities: number;
   reflections: number;
   events: AnalyticEvent[];
   interactionType?: 'shock-shock' | 'shock-fan' | 'fan-fan' | 'fan-boundary';
@@ -141,12 +144,26 @@ function validSequence(mat:Material,waves:AnalyticWave[],left:WaveState,right:Wa
   for(const w of waves){
     if(!(Number.isFinite(w.lo) && w.hi>=w.lo && Number.isFinite(w.hi)) || ![...w.left,...w.right].every(Number.isFinite))return false;
     if(previous && (previous.hi>w.lo+2e-9 || dist(previous.right,w.left)>1e-10))return false;
+    const dir=(w.lo+w.hi)<0?-1:1;
+    const family=dir<0?(w.fam==='fast'?0:1):(w.fam==='slow'?2:3);
     if(w.kind==='shock'){
       if(analyticRH(mat,w)>1e-11 || w.dissipation< -1e-13)return false;
+      const l=characteristicSpeeds(mat,w.left),r=characteristicSpeeds(mat,w.right);
+      // В регулярной области используем эволюционную проверку Лакса
+      // (нестрого: контакт и касание составной волны допустимы).
+      const tol=2e-7*Math.max(1,Math.abs(w.lo));
+      if(l&&r&&(w.lo>l[family]+tol||w.lo<r[family]-tol||
+        (family>0&&w.lo<l[family-1]-tol)||(family<3&&w.lo>r[family+1]+tol)))return false;
+      if((!l&&Math.hypot(w.left[0],w.left[1])>1e-11)||(!r&&Math.hypot(w.right[0],w.right[1])>1e-11))return false;
     }else{
       const n=w.nodes!;
       if(!(w.hi>w.lo) || n.some((p,i)=>!Number.isFinite(p.xi)||!p.w.every(Number.isFinite)||(i>0 && p.xi<=n[i-1].xi))
         || dist(w.left,n[0].w)>1e-10 || dist(w.right,n.at(-1)!.w)>1e-10)return false;
+      for(let j=0;j<n.length;j++){
+        const q=characteristicSpeeds(mat,n[j].w);
+        if(!q){if(j>0&&j<n.length-1 || Math.hypot(n[j].w[0],n[j].w[1])>1e-11)return false;}
+        else if(Math.abs(q[family]-n[j].xi)>2e-6*Math.max(1,Math.abs(n[j].xi)))return false;
+      }
     }
     previous=w;
   }
@@ -285,7 +302,7 @@ export function planAnalytic(prob:Problem,L:number):AnalyticPlan {
   // Не выдаём исчерпание лимита за достижение горизонта.
   if(reason==='horizon' && until<prob.tEnd){reason='interaction';}
   return {initial,launches,diagnostics:{until,reason,x,interactionType,launches:launches.filter(l=>l.type!=='reflection').length,
-    interactions:events.filter(e=>e.type==='collision').length,reflections:events.filter(e=>e.type==='reflection').length,events,
+    interactions:events.filter(e=>e.type==='collision').length,singularDiscontinuities:waves.filter(w=>w.kind==='shock'&&(Math.hypot(w.left[0],w.left[1])<=1e-11||Math.hypot(w.right[0],w.right[1])<=1e-11)).length,reflections:events.filter(e=>e.type==='reflection').length,events,
     fans:waves.filter(w=>w.kind==='fan').length,discontinuities:waves.filter(w=>w.kind==='shock').length,
     maxRHResidual:Math.max(0,...waves.filter(w=>w.kind==='shock').map(w=>analyticRH(prob.material,w))),waves}};
 }

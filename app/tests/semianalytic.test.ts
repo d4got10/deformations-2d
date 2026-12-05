@@ -4,7 +4,8 @@ import {analyticNodes,planAnalytic,analyticBalances} from '../src/core/semianaly
 import {normalize} from '../src/core/material.ts';
 import {MATERIAL_2} from '../src/core/presets.ts';
 import {solveImpact,profileAt} from '../src/core/impact.ts';
-import type {Vec3} from '../src/core/material1d.ts';
+import {traction,type Vec3} from '../src/core/material1d.ts';
+import {solveBimodular} from '../src/core/bimodular1d.ts';
 import {caseReport,serializeCase} from '../src/core/caseReport.ts';
 const material=normalize(MATERIAL_2);
 const common={material,length:1.25,frames:31,cellsPerL:100,semianalytic:true};
@@ -103,5 +104,19 @@ describe('Событийные встречи и отражения',()=>{
     expect(r.frames.at(-1)!.fronts.length).toBe(a.waves.filter(w=>w.kind==='shock'&&w.end===undefined).length);
     expect(Math.abs(r.kinematicError)).toBeLessThan(1e-12);
     expect(Math.abs(r.work-r.energyGain-r.shockDissipation)).toBeLessThan(1e-15);
+  });
+});
+
+describe('Независимый одноосный эталон с отражением',()=>{
+  it('события и итоговые поля совпадают с независимым кусочно-линейным решателем',()=>{
+    const F0:Vec3=[0,0,0],p={...common,F0,pulses:[{start:0,duration:.12,d:-.002},{start:.12,duration:.12,d:.002}],tEnd:4,length:5,frames:45};
+    const a=Math.sqrt(-traction(material,[-1,0,0])[0]),b=Math.sqrt(traction(material,[1,0,0])[0]);
+    const ref=solveBimodular({a,b,times:[0,.12,.24],velocities:[-.002,.002,0],tEnd:p.tEnd});
+    const r=solveHybrid(p);
+    expect(r.analytic!.events.length).toBe(ref.events.length);
+    for(let i=0;i<500;i++){
+      const x=(i+.5)*p.length/500,q=hybridStateAt(r.frames.at(-1)!,F0,x),z=ref.stateAt(x,p.tEnd);
+      expect(q.F[0]).toBeCloseTo(z.e,9);expect(q.v[0]).toBeCloseTo(z.v,9);
+    }
   });
 });

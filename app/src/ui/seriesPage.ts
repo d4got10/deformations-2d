@@ -945,7 +945,7 @@ function renderStatus() {
         add(a.reason === 'boundary-solver' ? 'warn' : 'info',
           `Полуаналитический метод (прототип): до t = ${fmt(a.until, 6)} без сеточных шагов; пакетов ${a.launches}, непрерывных вееров ${a.fans}, физических разрывов ${a.discontinuities}; встреч ${a.interactions}, отражений ${a.reflections}. ${why}. `+
           (a.reason === 'horizon' ? 'Весь интервал рассчитан событийно без сеточных шагов.' : `Переход при x = ${fmt(a.x, 6)} к характеристическому решателю${a.interactionType ? ' ('+a.interactionType+')' : ''}.`) +
-          ` Макс. невязка на автомодельных разрывах: ${a.maxRHResidual.toExponential(2)}.`);
+          ` Макс. невязка на автомодельных разрывах: ${a.maxRHResidual.toExponential(2)}. Разрывов с особым нулевым состоянием: ${a.singularDiscontinuities}.`);
       }
       const win=hy.interactionWindow;
       if(win && hy.analytic?.reason!=='horizon'){

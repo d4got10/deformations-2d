@@ -1,0 +1,878 @@
+{
+  "schema": "deformations/semianalytic-study-1",
+  "reference": "uniaxial retarded-boundary exact compression; 800 cells/L numerical reference for smooth interactions",
+  "comparisonProblem": {
+    "material": {
+      "lambda": 0.3380281690140845,
+      "mu": 0.33098591549295775,
+      "nu": 0.147887323943662,
+      "alpha": 0.08450704225352113,
+      "beta": -0.02112676056338028
+    },
+    "length": 1.25,
+    "frames": 61,
+    "cellsPerL": 400,
+    "fanStep": 0.00025,
+    "F0": [
+      0,
+      0,
+      0
+    ],
+    "pulses": [
+      {
+        "start": 0,
+        "duration": 0.08,
+        "d": 0.002
+      },
+      {
+        "start": 0.25,
+        "duration": 0.08,
+        "d": 0.002
+      },
+      {
+        "start": 0.5,
+        "duration": 0.08,
+        "d": 0.002
+      }
+    ],
+    "tEnd": 0.92
+  },
+  "compare": [
+    {
+      "method": "semianalytic",
+      "ms": 52.55346199999997,
+      "tEnd": 0.92,
+      "steps": 0,
+      "cells": 500,
+      "events": 6,
+      "maxFronts": 6,
+      "kin": -4.87890977618477e-19,
+      "kin3": 0,
+      "work": 0.0000010379611651124958,
+      "energyResidual": 7.369186641112414e-22,
+      "maxRH": 0,
+      "analyticUntil": 0.92,
+      "window": [
+        0,
+        1.25
+      ],
+      "externalWaves": 0,
+      "analyticInteractions": 0,
+      "reflections": 0,
+      "birthChecks": {
+        "scans": 0,
+        "compressionPairs": 0,
+        "singularPairs": 0,
+        "candidates": 0,
+        "promoted": 0,
+        "rejected": 0
+      },
+      "failure": null,
+      "warnings": [],
+      "error": 3.560433240527204e-8
+    },
+    {
+      "method": "characteristics",
+      "ms": 487.46309799999995,
+      "tEnd": 0.92,
+      "steps": 1022,
+      "cells": 500,
+      "events": 6,
+      "maxFronts": 6,
+      "kin": 8.131516293641283e-19,
+      "kin3": 0,
+      "work": 0.0000010379611651124952,
+      "energyResidual": -8.306621320822572e-21,
+      "maxRH": 5.834579367856217e-18,
+      "externalWaves": 0,
+      "failure": null,
+      "warnings": [],
+      "error": 3.56043320899439e-8
+    },
+    {
+      "method": "hybrid",
+      "ms": 227.14163199999996,
+      "tEnd": 0.92,
+      "steps": 1022,
+      "cells": 500,
+      "events": 6,
+      "maxFronts": 6,
+      "kin": -8.4893030105615e-17,
+      "kin3": 0,
+      "work": 0.0000010379611651125405,
+      "energyResidual": 1.638129236302759e-21,
+      "externalWaves": 0,
+      "failure": null,
+      "warnings": [],
+      "error": 3.56044992114359e-8
+    },
+    {
+      "method": "fronts",
+      "ms": 17.18258800000001,
+      "tEnd": 0.92,
+      "events": 6,
+      "maxFronts": 6,
+      "kin": -5.421010862427522e-19,
+      "kin3": 0,
+      "energyResidual": 3.1340219048409197e-22,
+      "error": 1.092062354753372e-15,
+      "warnings": []
+    },
+    {
+      "method": "fv",
+      "ms": 129.8118599999999,
+      "tEnd": 0.92,
+      "steps": 1142,
+      "cells": 500,
+      "kin": 2.710505431213761e-19,
+      "kin3": 0,
+      "energyResidual": 1.9802834800439374e-7,
+      "error": 0.2638202691142456
+    }
+  ],
+  "convergence": [
+    {
+      "id": "shock-fan",
+      "problem": {
+        "material": {
+          "lambda": 0.3380281690140845,
+          "mu": 0.33098591549295775,
+          "nu": 0.147887323943662,
+          "alpha": 0.08450704225352113,
+          "beta": -0.02112676056338028
+        },
+        "length": 1.25,
+        "frames": 61,
+        "cellsPerL": 400,
+        "fanStep": 0.00025,
+        "F0": [
+          -0.005,
+          0,
+          0.001
+        ],
+        "pulses": [
+          {
+            "start": 0,
+            "duration": 0.08,
+            "d": 0.002
+          }
+        ],
+        "tEnd": 0.24,
+        "semianalytic": true
+      },
+      "rows": [
+        {
+          "density": 100,
+          "ms": 1496.906973,
+          "tEnd": 0.23999999999999996,
+          "steps": 11,
+          "cells": 14,
+          "events": 2,
+          "maxFronts": 2,
+          "kin": -5.124636067062316e-14,
+          "kin3": 1.56560743867919e-14,
+          "work": 0.000001281223516868522,
+          "energyResidual": -9.113241252413056e-9,
+          "maxRH": 1.3104846985845775e-17,
+          "analyticUntil": 0.2164921550253397,
+          "interaction": "shock-fan",
+          "window": [
+            0.0777513428651225,
+            0.21739706385505328
+          ],
+          "cutDeviation": 0.000001178098108878403,
+          "externalWaves": 1,
+          "analyticInteractions": 0,
+          "reflections": 0,
+          "birthChecks": {
+            "scans": 22,
+            "compressionPairs": 0,
+            "singularPairs": 0,
+            "candidates": 0,
+            "promoted": 0,
+            "rejected": 0
+          },
+          "failure": null,
+          "warnings": [],
+          "relativeL1ToFinest": 0.0943843065490049
+        },
+        {
+          "density": 200,
+          "ms": 3252.1674279999997,
+          "tEnd": 0.23999999999999996,
+          "steps": 17,
+          "cells": 25,
+          "events": 2,
+          "maxFronts": 2,
+          "kin": -5.124614383018866e-14,
+          "kin3": 1.565607499559683e-14,
+          "work": 0.000001281223516868522,
+          "energyResidual": 2.2361165287146043e-9,
+          "maxRH": 8.533579396689121e-17,
+          "analyticUntil": 0.2164921550253397,
+          "interaction": "shock-fan",
+          "window": [
+            0.0777318584814826,
+            0.2023970638550533
+          ],
+          "cutDeviation": 5.1592829795035996e-8,
+          "externalWaves": 1,
+          "analyticInteractions": 0,
+          "reflections": 0,
+          "birthChecks": {
+            "scans": 34,
+            "compressionPairs": 6,
+            "singularPairs": 0,
+            "candidates": 0,
+            "promoted": 0,
+            "rejected": 0,
+            "minPredictedCrossing": 275.22925635150824
+          },
+          "failure": null,
+          "warnings": [],
+          "relativeL1ToFinest": 0.05438586586517787
+        },
+        {
+          "density": 400,
+          "ms": 3432.3403439999993,
+          "tEnd": 0.23999999999999996,
+          "steps": 29,
+          "cells": 44,
+          "events": 2,
+          "maxFronts": 2,
+          "kin": -5.124665882622059e-14,
+          "kin3": 1.5656083254168066e-14,
+          "work": 0.000001281223516868522,
+          "energyResidual": 1.8705259367814393e-9,
+          "maxRH": 7.892869582093279e-17,
+          "analyticUntil": 0.2164921550253397,
+          "interaction": "shock-fan",
+          "window": [
+            0.0852318584814826,
+            0.1948970638550533
+          ],
+          "cutDeviation": 1.854481524605927e-8,
+          "externalWaves": 1,
+          "analyticInteractions": 0,
+          "reflections": 0,
+          "birthChecks": {
+            "scans": 58,
+            "compressionPairs": 2,
+            "singularPairs": 0,
+            "candidates": 0,
+            "promoted": 0,
+            "rejected": 0,
+            "minPredictedCrossing": 89.97207331332727
+          },
+          "failure": null,
+          "warnings": [],
+          "relativeL1ToFinest": 0.02176012087891471
+        },
+        {
+          "density": 800,
+          "ms": 3470.4644119999994,
+          "tEnd": 0.23999999999999996,
+          "steps": 53,
+          "cells": 82,
+          "events": 2,
+          "maxFronts": 2,
+          "kin": -5.124608962008004e-14,
+          "kin3": 1.5656079548398922e-14,
+          "work": 0.000001281223516868522,
+          "energyResidual": 3.1356693919095842e-9,
+          "maxRH": 3.6808203838579284e-17,
+          "analyticUntil": 0.2164921550253397,
+          "interaction": "shock-fan",
+          "window": [
+            0.0889818584814826,
+            0.19114706385505328
+          ],
+          "cutDeviation": 1.143685656404532e-10,
+          "externalWaves": 1,
+          "analyticInteractions": 0,
+          "reflections": 0,
+          "birthChecks": {
+            "scans": 106,
+            "compressionPairs": 8,
+            "singularPairs": 0,
+            "candidates": 0,
+            "promoted": 0,
+            "rejected": 0,
+            "minPredictedCrossing": 51.65720899339386
+          },
+          "failure": null,
+          "warnings": [],
+          "relativeL1ToFinest": 0
+        }
+      ],
+      "global400": {
+        "ms": 3165.066983999999,
+        "tEnd": 0.23999999999999996,
+        "steps": 29,
+        "cells": 500,
+        "events": 2,
+        "maxFronts": 2,
+        "kin": -5.0316088101576284e-14,
+        "kin3": 1.3361272585447879e-14,
+        "work": 0.000001281223516868522,
+        "energyResidual": 2.4067918647843412e-9,
+        "maxRH": 1.2256714488774266e-16,
+        "analyticUntil": 0.2164921550253397,
+        "interaction": "shock-fan",
+        "externalWaves": 0,
+        "analyticInteractions": 0,
+        "reflections": 0,
+        "birthChecks": {
+          "scans": 87,
+          "compressionPairs": 2,
+          "singularPairs": 0,
+          "candidates": 0,
+          "promoted": 0,
+          "rejected": 0,
+          "minPredictedCrossing": 121.81293460068129
+        },
+        "failure": null,
+        "warnings": []
+      }
+    },
+    {
+      "id": "fan-fan",
+      "problem": {
+        "material": {
+          "lambda": 0.3380281690140845,
+          "mu": 0.33098591549295775,
+          "nu": 0.147887323943662,
+          "alpha": 0.08450704225352113,
+          "beta": -0.02112676056338028
+        },
+        "length": 1.25,
+        "frames": 61,
+        "cellsPerL": 400,
+        "fanStep": 0.00025,
+        "F0": [
+          0,
+          0,
+          0
+        ],
+        "pulses": [
+          {
+            "start": 0,
+            "duration": 0.08,
+            "d": 0.002,
+            "h": 0.002
+          }
+        ],
+        "tEnd": 0.19,
+        "semianalytic": true
+      },
+      "rows": [
+        {
+          "density": 100,
+          "ms": 15503.840602,
+          "tEnd": 0.19,
+          "steps": 4,
+          "cells": 10,
+          "events": 2,
+          "maxFronts": 3,
+          "kin": 5.139560275171885e-9,
+          "kin3": 1.1749273054093793e-8,
+          "work": 5.560742699852345e-7,
+          "energyResidual": 3.3964890848326383e-9,
+          "maxRH": 2.836158958888152e-17,
+          "analyticUntil": 0.17842015934566421,
+          "interaction": "fan-fan",
+          "window": [
+            0.052814452648033264,
+            0.15204751543440265
+          ],
+          "cutDeviation": 0.00008822463713477016,
+          "externalWaves": 1,
+          "analyticInteractions": 0,
+          "reflections": 0,
+          "birthChecks": {
+            "scans": 8,
+            "compressionPairs": 0,
+            "singularPairs": 0,
+            "candidates": 0,
+            "promoted": 0,
+            "rejected": 0
+          },
+          "failure": null,
+          "warnings": [],
+          "relativeL1ToFinest": 0.018809566224205685
+        },
+        {
+          "density": 200,
+          "ms": 8970.107957000004,
+          "tEnd": 0.19,
+          "steps": 8,
+          "cells": 14,
+          "events": 2,
+          "maxFronts": 3,
+          "kin": 5.139560276310297e-9,
+          "kin3": 1.1749273054337738e-8,
+          "work": 5.560742699852345e-7,
+          "energyResidual": 2.04869962233096e-9,
+          "maxRH": 1.234072105668585e-15,
+          "analyticUntil": 0.17842015934566421,
+          "interaction": "fan-fan",
+          "window": [
+            0.06781445264803326,
+            0.13704751543440266
+          ],
+          "cutDeviation": 0.00001914727951780716,
+          "externalWaves": 2,
+          "analyticInteractions": 0,
+          "reflections": 0,
+          "birthChecks": {
+            "scans": 16,
+            "compressionPairs": 0,
+            "singularPairs": 0,
+            "candidates": 0,
+            "promoted": 0,
+            "rejected": 0
+          },
+          "failure": null,
+          "warnings": [],
+          "relativeL1ToFinest": 0.008974531417792201
+        },
+        {
+          "density": 400,
+          "ms": 6725.857249999994,
+          "tEnd": 0.19,
+          "steps": 15,
+          "cells": 25,
+          "events": 2,
+          "maxFronts": 3,
+          "kin": 5.13956027519899e-9,
+          "kin3": 1.1749273054066688e-8,
+          "work": 5.560742699852345e-7,
+          "energyResidual": 1.2276912565985202e-9,
+          "maxRH": 2.551623744877513e-16,
+          "analyticUntil": 0.17842015934566421,
+          "interaction": "fan-fan",
+          "window": [
+            0.07531445264803327,
+            0.13752302071361422
+          ],
+          "cutDeviation": 0.000012517321710289693,
+          "externalWaves": 2,
+          "analyticInteractions": 0,
+          "reflections": 0,
+          "birthChecks": {
+            "scans": 30,
+            "compressionPairs": 0,
+            "singularPairs": 0,
+            "candidates": 0,
+            "promoted": 0,
+            "rejected": 0
+          },
+          "failure": null,
+          "warnings": [],
+          "relativeL1ToFinest": 0.004492245550087552
+        },
+        {
+          "density": 800,
+          "ms": 8280.005562999999,
+          "tEnd": 0.19,
+          "steps": 26,
+          "cells": 44,
+          "events": 2,
+          "maxFronts": 3,
+          "kin": 5.1395602749550445e-9,
+          "kin3": 1.1749273054148003e-8,
+          "work": 5.560742699852345e-7,
+          "energyResidual": 6.375642966747134e-10,
+          "maxRH": 5.537529905293765e-16,
+          "analyticUntil": 0.17842015934566421,
+          "interaction": "fan-fan",
+          "window": [
+            0.07906445264803326,
+            0.13377302071361422
+          ],
+          "cutDeviation": 0.00001641678436802644,
+          "externalWaves": 2,
+          "analyticInteractions": 0,
+          "reflections": 0,
+          "birthChecks": {
+            "scans": 52,
+            "compressionPairs": 0,
+            "singularPairs": 0,
+            "candidates": 0,
+            "promoted": 0,
+            "rejected": 0
+          },
+          "failure": null,
+          "warnings": [],
+          "relativeL1ToFinest": 0
+        }
+      ],
+      "global400": {
+        "ms": 7175.9120269999985,
+        "tEnd": 0.19,
+        "steps": 15,
+        "cells": 500,
+        "events": 2,
+        "maxFronts": 3,
+        "kin": 5.13955995064307e-9,
+        "kin3": 1.1749272860455285e-8,
+        "work": 5.560742699852345e-7,
+        "energyResidual": 1.2297306229290183e-9,
+        "maxRH": 1.0564742224395725e-15,
+        "analyticUntil": 0.17842015934566421,
+        "interaction": "fan-fan",
+        "externalWaves": 0,
+        "analyticInteractions": 0,
+        "reflections": 0,
+        "birthChecks": {
+          "scans": 60,
+          "compressionPairs": 0,
+          "singularPairs": 0,
+          "candidates": 0,
+          "promoted": 0,
+          "rejected": 0
+        },
+        "failure": null,
+        "warnings": []
+      }
+    }
+  ],
+  "sweep": [
+    {
+      "material": "1",
+      "F0": [
+        0,
+        0,
+        0
+      ],
+      "pulses": [
+        {
+          "start": 0,
+          "duration": 0.08,
+          "d": 0.002,
+          "h": 0
+        }
+      ],
+      "tEnd": 0.32,
+      "until": 0.32,
+      "reason": "horizon",
+      "type": null,
+      "packets": 2,
+      "fans": 0,
+      "discontinuities": 2,
+      "interactions": 0,
+      "ms": 3.21263899999758
+    },
+    {
+      "material": "1",
+      "F0": [
+        0,
+        0,
+        0
+      ],
+      "pulses": [
+        {
+          "start": 0,
+          "duration": 0.08,
+          "d": 0.002,
+          "h": 0.002
+        }
+      ],
+      "tEnd": 0.32,
+      "until": 0,
+      "reason": "boundary-solver",
+      "type": null,
+      "packets": 0,
+      "fans": 0,
+      "discontinuities": 0,
+      "interactions": 0,
+      "ms": 1.5357270000022254
+    },
+    {
+      "material": "1",
+      "F0": [
+        0,
+        0,
+        0
+      ],
+      "pulses": [
+        {
+          "start": 0,
+          "duration": 0.08,
+          "d": -0.002,
+          "h": 0.001
+        }
+      ],
+      "tEnd": 0.32,
+      "until": 0.18632837995013996,
+      "reason": "interaction",
+      "type": "shock-fan",
+      "packets": 2,
+      "fans": 1,
+      "discontinuities": 3,
+      "interactions": 0,
+      "ms": 18.138722000003327
+    },
+    {
+      "material": "1",
+      "F0": [
+        -0.005,
+        0,
+        0.001
+      ],
+      "pulses": [
+        {
+          "start": 0,
+          "duration": 0.08,
+          "d": 0.002,
+          "h": 0
+        }
+      ],
+      "tEnd": 0.32,
+      "until": 0.18215025686215494,
+      "reason": "interaction",
+      "type": "shock-shock",
+      "packets": 2,
+      "fans": 2,
+      "discontinuities": 2,
+      "interactions": 0,
+      "ms": 1158.0167939999956
+    },
+    {
+      "material": "1",
+      "F0": [
+        -0.005,
+        0,
+        0.001
+      ],
+      "pulses": [
+        {
+          "start": 0,
+          "duration": 0.08,
+          "d": 0.002,
+          "h": 0.002
+        }
+      ],
+      "tEnd": 0.32,
+      "until": 0.18216581652031386,
+      "reason": "interaction",
+      "type": "shock-shock",
+      "packets": 2,
+      "fans": 2,
+      "discontinuities": 3,
+      "interactions": 0,
+      "ms": 681.0019780000002
+    },
+    {
+      "material": "1",
+      "F0": [
+        -0.005,
+        0,
+        0.001
+      ],
+      "pulses": [
+        {
+          "start": 0,
+          "duration": 0.08,
+          "d": -0.002,
+          "h": 0.001
+        }
+      ],
+      "tEnd": 0.32,
+      "until": 0.18213930177785662,
+      "reason": "interaction",
+      "type": "shock-fan",
+      "packets": 2,
+      "fans": 3,
+      "discontinuities": 3,
+      "interactions": 0,
+      "ms": 773.0715229999987
+    },
+    {
+      "material": "2",
+      "F0": [
+        0,
+        0,
+        0
+      ],
+      "pulses": [
+        {
+          "start": 0,
+          "duration": 0.08,
+          "d": 0.002,
+          "h": 0
+        }
+      ],
+      "tEnd": 0.32,
+      "until": 0.32,
+      "reason": "horizon",
+      "type": null,
+      "packets": 2,
+      "fans": 0,
+      "discontinuities": 2,
+      "interactions": 0,
+      "ms": 2.691536999998789
+    },
+    {
+      "material": "2",
+      "F0": [
+        0,
+        0,
+        0
+      ],
+      "pulses": [
+        {
+          "start": 0,
+          "duration": 0.08,
+          "d": 0.002,
+          "h": 0.002
+        }
+      ],
+      "tEnd": 0.32,
+      "until": 0.17842015934566421,
+      "reason": "interaction",
+      "type": "fan-fan",
+      "packets": 2,
+      "fans": 2,
+      "discontinuities": 3,
+      "interactions": 0,
+      "ms": 6163.992735
+    },
+    {
+      "material": "2",
+      "F0": [
+        0,
+        0,
+        0
+      ],
+      "pulses": [
+        {
+          "start": 0,
+          "duration": 0.08,
+          "d": -0.002,
+          "h": 0.001
+        }
+      ],
+      "tEnd": 0.32,
+      "until": 0,
+      "reason": "boundary-solver",
+      "type": null,
+      "packets": 0,
+      "fans": 0,
+      "discontinuities": 0,
+      "interactions": 0,
+      "ms": 21.7544510000007
+    },
+    {
+      "material": "2",
+      "F0": [
+        -0.005,
+        0,
+        0.001
+      ],
+      "pulses": [
+        {
+          "start": 0,
+          "duration": 0.08,
+          "d": 0.002,
+          "h": 0
+        }
+      ],
+      "tEnd": 0.32,
+      "until": 0.2164921550253397,
+      "reason": "interaction",
+      "type": "shock-fan",
+      "packets": 2,
+      "fans": 2,
+      "discontinuities": 2,
+      "interactions": 0,
+      "ms": 1293.7630470000004
+    },
+    {
+      "material": "2",
+      "F0": [
+        -0.005,
+        0,
+        0.001
+      ],
+      "pulses": [
+        {
+          "start": 0,
+          "duration": 0.08,
+          "d": 0.002,
+          "h": 0.002
+        }
+      ],
+      "tEnd": 0.32,
+      "until": 0.08,
+      "reason": "boundary-solver",
+      "type": null,
+      "packets": 1,
+      "fans": 1,
+      "discontinuities": 2,
+      "interactions": 0,
+      "ms": 712.9954140000045
+    },
+    {
+      "material": "2",
+      "F0": [
+        -0.005,
+        0,
+        0.001
+      ],
+      "pulses": [
+        {
+          "start": 0,
+          "duration": 0.08,
+          "d": -0.002,
+          "h": 0.001
+        }
+      ],
+      "tEnd": 0.32,
+      "until": 0.24694860452406137,
+      "reason": "interaction",
+      "type": "shock-shock",
+      "packets": 2,
+      "fans": 2,
+      "discontinuities": 7,
+      "interactions": 1,
+      "ms": 1230.718704999992
+    }
+  ],
+  "difficult": {
+    "ms": 6315.270879000003,
+    "tEnd": 0.3413775149743274,
+    "steps": 86,
+    "cells": 68,
+    "events": 6,
+    "maxFronts": 5,
+    "kin": 5.139559946956782e-9,
+    "kin3": 1.1749272859858974e-8,
+    "work": 9.068325058401356e-7,
+    "energyResidual": 5.623931986701508e-8,
+    "maxRH": 1.3378424819460067e-14,
+    "analyticUntil": 0.17842015934566421,
+    "interaction": "fan-fan",
+    "window": [
+      0,
+      0.6771950466839219
+    ],
+    "cutDeviation": 0,
+    "externalWaves": 0,
+    "analyticInteractions": 0,
+    "reflections": 0,
+    "birthChecks": {
+      "scans": 349,
+      "compressionPairs": 3,
+      "singularPairs": 0,
+      "candidates": 0,
+      "promoted": 0,
+      "rejected": 0,
+      "minPredictedCrossing": 0.6381660760946959
+    },
+    "failure": "Ньютон не сошёлся на условиях Ранкина–Гюгонио и касания веера",
+    "warnings": [
+      "t = 0.341378, x = 0.006312: Ньютон не сошёлся на условиях Ранкина–Гюгонио и касания веера. Расчёт остановлен; фронты сохранены."
+    ]
+  }
+}
