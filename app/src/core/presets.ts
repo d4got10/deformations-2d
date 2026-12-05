@@ -89,3 +89,16 @@ export const TOPOLOGY_DEMO = {
   pulses: [...RESEARCH_DEMO.pulses, {start:.185,duration:.004,d:.001,h:0}],
   tEnd:.21,
 };
+
+/** Проверенный случай восстановления регулярной квазипродольной простой
+ * волны после взаимодействия разрыва с веером. */
+export const FAN_RECOVERY_DEMO = {
+  ...RESEARCH_DEMO,
+  materialName:'Материал 2 (ν > 0), как в §2.3',
+  pulseName:'Демонстрация метода: восстановление простой волны',
+  F0:[-.005,0,.001] as Vec3,
+  pulses:[{start:0,duration:.08,d:.002,h:0}],
+  tEnd:.24,
+  cellsPerL:800,
+  viewDepth:.29,
+};

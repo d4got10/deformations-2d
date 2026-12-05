@@ -39,6 +39,7 @@ import { traceFace, type AcousticMatrix } from './characteristics.ts';
 import { recoverConstant, type ConstantRecovery } from './analyticRecovery.ts';
 import { characteristicCut, movingFlux } from './movingCut.ts';
 import { constantGaps, type ConstantGap } from './constantGaps.ts';
+import { prepareRecoveredWaves, type PreparedWave, type RecoveredWavePatch } from './simpleWaveRecovery.ts';
 import { scanShockBirth, splitConservedGrid, characteristicSpeeds, type BirthCandidate } from './shockBirth.ts';
 import { interactionWindow, dynamicWindowSchedule, independentComponents, profileIntegrals, exteriorNodes, exteriorTrace, exteriorIntegrals, type InteractionWindow, type WindowSlab, type IndependentComponent } from './interactionWindow.ts';
 import { planAnalytic, analyticNodes, analyticWavesAt, analyticPosition, analyticAverage, analyticBalances, analyticBoundaryIntegrals, type AnalyticDiagnostics, type AnalyticPlan, type AnalyticWave } from './semianalytic.ts';
@@ -74,6 +75,8 @@ export interface HybridProblem {
   interactionMode?: 'characteristic'|'dynamic'|'fixed';
   /** Disable sparse constant-gap blocks for the ALE control run. */
   disableTopology?:boolean;
+  /** Experimental recovery of regular expansive simple-wave interiors. */
+  fanRecovery?:boolean;
   disableRecovery?: boolean;
   /** Контрольный вариант с единой огибающей даже для независимых конусов. */
   disableMultipleWindows?: boolean;
@@ -129,6 +132,8 @@ export interface HybridResult {
   interactionWindow?: InteractionWindow;
   dynamicWindows?: WindowSlab[];
   movingChecks?:{segments:number;stationary:number;maxResidual:number;maxGCLResidual:number;minSpeed:number;maxSpeed:number};
+  recoveryChecks?:{candidates:number;accepted:number;recoveredCellUpdates:number;maxFitResidual:number;maxCellResidual:number;
+    maxIntegralResidual:number;maxTransportResidual:number;maxEnergyResidual:number;centered:number;families:number[]};
   topologyChecks?:{splits:number;merges:number;skippedCellUpdates:number;maxComponents:number;maxConservationResidual:number;
     events:{t:number;kind:'split'|'merge';before:number;after:number}[]};
   componentWindows?: {slabs:WindowSlab[];window:InteractionWindow}[];
@@ -410,6 +415,9 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
   const topology=moving&&!prob.disableTopology;
   const topologyChecks:NonNullable<HybridResult['topologyChecks']>={splits:0,merges:0,skippedCellUpdates:0,maxComponents:1,maxConservationResidual:0,events:[]};
   let previousComponents=1;
+  const recoverFans=moving&&prob.fanRecovery===true;
+  const recoveryChecks:NonNullable<HybridResult['recoveryChecks']>={candidates:0,accepted:0,recoveredCellUpdates:0,
+    maxFitResidual:0,maxCellResidual:0,maxIntegralResidual:0,maxTransportResidual:0,maxEnergyResidual:0,centered:0,families:[0,0,0,0]};
   let fallbackFaces = 0;
   const frontChecks = { fits: 0, sonicFits: 0, maxRHResidual: 0, maxSonicResidual: 0, minDissipationMargin: Infinity };
   const c = { m: mat, continuousFans: characteristic };
@@ -1691,7 +1699,7 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
     const previous = characteristic ? fronts.map(f => ({ G: f.G, wm: f.wm, wp: f.wp, sonic: f.sonic })) : [];
     let refinements = 0;
     const restoreFronts = () => previous.forEach((p,i) => Object.assign(fronts[i],p));
-    for (;;) {
+    const predict=(skip?:(boolean|undefined)[][])=>{
       for (let i = 0; i < regions.length; i++) {
         const r = regions[i];
         if (r.passive) continue;
@@ -1699,7 +1707,7 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
         const P = pred[i];
         const Ac = acm[i];
         for (let j = 0; j < Math.min(r.n, nAct[i] + 1); j++) {
-          if(masks[i][j])continue;
+          if(masks[i][j]||skip?.[i]?.[j])continue;
           const o = 4 * j;
           const q = 3 * j;
           P[o] = r.U[o] + 0.5 * dt * S[o + 2];
@@ -1708,6 +1716,12 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
           P[o + 3] = r.U[o + 3] + 0.5 * dt * (Ac[q + 1] * S[o] + Ac[q + 2] * S[o + 1]);
         }
       }
+    };
+    for (;;) {
+      // Incoming characteristic data at physical shocks do not require
+      // the Hancock predictor. With recovery enabled, defer that work
+      // until the accepted step and skip recovered interiors altogether.
+      if(!recoverFans)predict();
       const faceVal = (i: number, right: boolean, x: number): V4 => {
         const r = regions[i];
         if (r.passive) return right ? [...r.wr] : [...r.wl];
@@ -1819,7 +1833,43 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
     const d = dCur;
     const hs = hCur;
     const flatGaps=gaps.flat().sort((a,b)=>a.start-b.start);
-    const components=1+flatGaps.length;
+    // Only fit after the time step and all physical-front states have
+    // been accepted. Failure of a fit uses the ordinary numerical
+    // predictor and solver. The incoming cone is guarded;
+    // both neighbours use the same time-integrated analytic flux.
+    const recovered:PreparedWave[][]=recoverFans?regions.map((r,i)=>{
+      if(r.passive||dt<=1e-15)return [];
+      const q=prepareRecoveredWaves(mat,r.xs,r.U,dt,window!.speedBound,exactFlux,j=>!!masks[i][j]);
+      recoveryChecks.candidates+=q.candidates;
+      return q.waves;
+    }):[];
+    const recoverFluxes=recovered.map((list,i)=>{
+      const faces:(V4|undefined)[]=Array(regions[i].n+1).fill(undefined);
+      for(const q of list)for(let j=q.first;j<=q.last+1;j++)faces[j]=q.fluxes[j-q.first];
+      return faces;
+    });
+    if(recoverFans){
+      const skip=recovered.map((list,i)=>{
+        const mask:(boolean|undefined)[]=Array(regions[i].n).fill(undefined);
+        for(const r of list)for(let j=r.first;j<=r.last;j++)mask[j]=true;
+        return mask;
+      });
+      predict(skip);
+    }
+    const flatRecovered=recovered.flat();
+    const recoveredCount=flatRecovered.reduce((s,r)=>s+r.last-r.first+1,0);
+    const recoveredHistory:RecoveredWavePatch[]=flatRecovered.map(({first,last,fluxes,...r})=>r);
+    for(const q of flatRecovered){
+      recoveryChecks.accepted++;recoveryChecks.recoveredCellUpdates+=q.last-q.first+1;
+      recoveryChecks.families[q.profile.family]++;
+      if(q.profile.centered)recoveryChecks.centered++;
+      recoveryChecks.maxFitResidual=Math.max(recoveryChecks.maxFitResidual,q.fitResidual);
+      recoveryChecks.maxCellResidual=Math.max(recoveryChecks.maxCellResidual,q.cellResidual);
+      recoveryChecks.maxIntegralResidual=Math.max(recoveryChecks.maxIntegralResidual,q.integralResidual);
+      recoveryChecks.maxTransportResidual=Math.max(recoveryChecks.maxTransportResidual,q.transportResidual);
+      recoveryChecks.maxEnergyResidual=Math.max(recoveryChecks.maxEnergyResidual,q.energyResidual);
+    }
+    const components=1+flatGaps.length+flatRecovered.length;
     if(topology&&dt>1e-15){
       if(components!==previousComponents){
         const kind=components>previousComponents?'split':'merge';
@@ -1883,6 +1933,8 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
         // flux; active neighbours participate in the same balance.
         const gap=masks[i][j]??masks[i][j+1];
         if(gap){flux.set(exactFlux(gap.state),4*(j+1));continue;}
+        const recoveredFlux=recoverFluxes[i]?.[j+1];
+        if(recoveredFlux){flux.set(recoveredFlux,4*(j+1));continue;}
         const cj = 0.5 * (r.xs[j] + r.xs[j + 1]);
         const cj1 = 0.5 * (r.xs[j + 1] + r.xs[j + 2]);
         const xf = r.xs[j + 1];
@@ -2017,7 +2069,7 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
       const endWindow={...oldWindow,start:nextXMin,end:nextXMax};
       xMin=nextXMin;xMax=nextXMax;window=endWindow;
       if(dt>1e-15){
-        acceptedWindows.push({t0:t,t1:t+dt,window:oldWindow,endWindow,gaps:flatGaps.map(g=>({start:g.start,end:g.end,state:g.state}))});
+        acceptedWindows.push({t0:t,t1:t+dt,window:oldWindow,endWindow,gaps:flatGaps.map(g=>({start:g.start,end:g.end,state:g.state})),recovered:recoveredHistory.length?recoveredHistory:undefined});
         // Discrete geometric conservation law, including when both cuts move.
         const swept=(mr?.speed??0)-(ml?.speed??0);
         movingChecks.maxGCLResidual=Math.max(movingChecks.maxGCLResidual,
@@ -2039,7 +2091,7 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
     ub3 += hs * dt;
     t += dt;
     const activeCells=regions.reduce((sum,r)=>sum+(r.passive?0:r.n),0);
-    const numericCells=activeCells-flatGaps.reduce((s,g)=>s+g.last-g.first+1,0);
+    const numericCells=activeCells-flatGaps.reduce((s,g)=>s+g.last-g.first+1,0)-recoveredCount;
     windowChecks.cellUpdates+=numericCells;windowChecks.peakCells=Math.max(windowChecks.peakCells,numericCells);
     if(local && window){
       const check=(r:Region,right:boolean,w:V4)=>{
@@ -2135,6 +2187,7 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
     initialAnalyticUntil,
     analytic: analytic?.diagnostics,
     interactionWindow: window,
+    recoveryChecks:recoverFans?recoveryChecks:undefined,
     topologyChecks:topology?topologyChecks:undefined,
     movingChecks:moving?{...movingChecks,minSpeed:Number.isFinite(movingChecks.minSpeed)?movingChecks.minSpeed:0}:undefined,
     dynamicWindows: moving?acceptedWindows:schedule.length ? schedule.slice(0,slabIndex+1).filter(s=>s.t0<(windowChecks.recovery?.time??t)).map(s=>({...s,t1:Math.min(windowChecks.recovery?.time??t,s.t1)})) : undefined,

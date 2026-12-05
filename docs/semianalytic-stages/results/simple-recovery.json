@@ -1,0 +1,2304 @@
+{
+  "description": "Stage 11: recovered generalized simple waves; diagnostics count patches per accepted time step, not distinct waves.",
+  "known": [
+    {
+      "family": "slow",
+      "n": 6,
+      "accepted": 1,
+      "diagnostics": [
+        {
+          "first": 1,
+          "last": 4,
+          "start": 0.10097006665092659,
+          "end": 0.1129632922535489,
+          "fitResidual": 0.0002889847584061052,
+          "cellResidual": 0.006936454558315521,
+          "integralResidual": 0.001511234634107542,
+          "transportResidual": 8.61422294454941e-7,
+          "energyResidual": 3.0888308848246115e-7,
+          "centered": {
+            "x": 0.0023467586799984924,
+            "age": 0.1662941038277056,
+            "relativeResidual": 0.0071297419843251025
+          }
+        }
+      ]
+    },
+    {
+      "family": "slow",
+      "n": 12,
+      "accepted": 1,
+      "diagnostics": [
+        {
+          "first": 1,
+          "last": 10,
+          "start": 0.0994709134505988,
+          "end": 0.11446244545387668,
+          "fitResidual": 0.00010203447283737938,
+          "cellResidual": 0.0031568160563348836,
+          "integralResidual": 0.0002816030254335155,
+          "transportResidual": 9.83219611616054e-7,
+          "energyResidual": 2.937480350248352e-7,
+          "centered": {
+            "x": 0.0008907373298683574,
+            "age": 0.16858490400267256,
+            "relativeResidual": 0.003502148927963156
+          }
+        }
+      ]
+    },
+    {
+      "family": "slow",
+      "n": 30,
+      "accepted": 1,
+      "diagnostics": [
+        {
+          "first": 1,
+          "last": 28,
+          "start": 0.09857142153040213,
+          "end": 0.11536193737407335,
+          "fitResidual": 0.00007024405667493571,
+          "cellResidual": 0.0012423240443032752,
+          "integralResidual": 0.000024211856091486623,
+          "transportResidual": 1.3067052412916468e-7,
+          "energyResidual": 5.3936838916267306e-8,
+          "centered": {
+            "x": 0.0003582994177440957,
+            "age": 0.16943101776875025,
+            "relativeResidual": 0.0020660944000454582
+          }
+        }
+      ]
+    },
+    {
+      "family": "fast",
+      "n": 6,
+      "accepted": 1,
+      "diagnostics": [
+        {
+          "first": 1,
+          "last": 4,
+          "start": 0.09151027011340002,
+          "end": 0.09319410676059488,
+          "fitResidual": 0.000024044940634536576,
+          "cellResidual": 0.005118922187966355,
+          "integralResidual": 0.0015851794135601804,
+          "transportResidual": 6.064405230874587e-7,
+          "energyResidual": 2.566821237435914e-7,
+          "centered": {
+            "x": 0.0008412526651808555,
+            "age": 0.08918405656062674,
+            "relativeResidual": 0.004214837528764124
+          }
+        }
+      ]
+    },
+    {
+      "family": "fast",
+      "n": 12,
+      "accepted": 1,
+      "diagnostics": [
+        {
+          "first": 1,
+          "last": 10,
+          "start": 0.09129979053250066,
+          "end": 0.09340458634149423,
+          "fitResidual": 0.000017597198215074804,
+          "cellResidual": 0.0026260836021923845,
+          "integralResidual": 0.0004891813587730928,
+          "transportResidual": 1.5366207570111423e-7,
+          "energyResidual": 6.216786776562057e-8,
+          "centered": {
+            "x": 0.0003044136132485803,
+            "age": 0.08970472928652472,
+            "relativeResidual": 0.00198887468168433
+          }
+        }
+      ]
+    },
+    {
+      "family": "fast",
+      "n": 30,
+      "accepted": 1,
+      "diagnostics": [
+        {
+          "first": 1,
+          "last": 28,
+          "start": 0.09117350278396105,
+          "end": 0.09353087409003386,
+          "fitResidual": 0.000026143366903802066,
+          "cellResidual": 0.0008574127349110271,
+          "integralResidual": 0.0001011779471697774,
+          "transportResidual": 1.9557936095846878e-8,
+          "energyResidual": 7.384734842002932e-9,
+          "centered": {
+            "x": 0.00011937198531394855,
+            "age": 0.08988420996863541,
+            "relativeResidual": 0.0005635683486055908
+          }
+        }
+      ]
+    }
+  ],
+  "results": [
+    {
+      "name": "control_ui",
+      "problem": {
+        "material": {
+          "lambda": 0.3380281690140845,
+          "mu": 0.33098591549295775,
+          "nu": 0.147887323943662,
+          "alpha": 0.08450704225352113,
+          "beta": -0.02112676056338028
+        },
+        "F0": [
+          -0.005,
+          0,
+          0.001
+        ],
+        "pulses": [
+          {
+            "start": 0,
+            "duration": 0.08,
+            "d": 0.002,
+            "h": 0
+          }
+        ],
+        "tEnd": 0.24,
+        "length": 1,
+        "frames": 601,
+        "cellsPerL": 800,
+        "fanStep": 0.00025,
+        "semianalytic": true,
+        "interactionMode": "characteristic",
+        "fanRecovery": false
+      },
+      "tEnd": 0.24,
+      "N": 68,
+      "steps": 74,
+      "failure": null,
+      "fronts": 2,
+      "untracked": 0,
+      "work": 0.000001281223516868522,
+      "energyGain": 0.000001277630487320579,
+      "shockDissipation": 6.596534754026163e-12,
+      "relativeEnergyResidual": 0.0027992250891201516,
+      "kinematicError": -3.822526876192528e-13,
+      "shearKinematicError": -2.635003208745507e-10,
+      "cellUpdates": 2884,
+      "constantCellUpdates": 3,
+      "recoveryHistory": []
+    },
+    {
+      "name": "recovered_ui",
+      "problem": {
+        "material": {
+          "lambda": 0.3380281690140845,
+          "mu": 0.33098591549295775,
+          "nu": 0.147887323943662,
+          "alpha": 0.08450704225352113,
+          "beta": -0.02112676056338028
+        },
+        "F0": [
+          -0.005,
+          0,
+          0.001
+        ],
+        "pulses": [
+          {
+            "start": 0,
+            "duration": 0.08,
+            "d": 0.002,
+            "h": 0
+          }
+        ],
+        "tEnd": 0.24,
+        "length": 1,
+        "frames": 601,
+        "cellsPerL": 800,
+        "fanStep": 0.00025,
+        "semianalytic": true,
+        "interactionMode": "characteristic",
+        "fanRecovery": true
+      },
+      "tEnd": 0.24,
+      "N": 68,
+      "steps": 74,
+      "failure": null,
+      "fronts": 2,
+      "untracked": 0,
+      "work": 0.000001281223516868522,
+      "energyGain": 0.0000012788547751644973,
+      "shockDissipation": 6.596534754024581e-12,
+      "relativeEnergyResidual": 0.0018436636060537787,
+      "kinematicError": -3.8225263340914417e-13,
+      "shearKinematicError": -2.635003208842519e-10,
+      "cellUpdates": 2611,
+      "constantCellUpdates": 3,
+      "recoveryChecks": {
+        "candidates": 73,
+        "accepted": 32,
+        "recoveredCellUpdates": 273,
+        "maxFitResidual": 0.000060184974165820756,
+        "maxCellResidual": 0.01403822527405383,
+        "maxIntegralResidual": 0.005681140965480533,
+        "maxTransportResidual": 3.010386822584651e-8,
+        "maxEnergyResidual": 2.066691885623215e-9,
+        "centered": 0,
+        "families": [
+          0,
+          0,
+          0,
+          32
+        ]
+      },
+      "recoveryHistory": [
+        {
+          "t0": 0.2252,
+          "t1": 0.2253075968908373,
+          "patches": [
+            {
+              "start": 0.1543539618051679,
+              "end": 0.16555707193618815,
+              "family": 3,
+              "centered": null,
+              "fitResidual": 0.00004880743136445172,
+              "cellResidual": 0.014017609969220994,
+              "integralResidual": 0.004302924958810658,
+              "transportResidual": 6.005152826112628e-9,
+              "energyResidual": 7.187953679524096e-10
+            }
+          ]
+        },
+        {
+          "t0": 0.2253075968908373,
+          "t1": 0.22559999999999997,
+          "patches": [
+            {
+              "start": 0.1555987518197257,
+              "end": 0.16555707193618815,
+              "family": 3,
+              "centered": null,
+              "fitResidual": 0.00004975435065417134,
+              "cellResidual": 0.01403822527405383,
+              "integralResidual": 0.005161623470345007,
+              "transportResidual": 1.7500029739966782e-8,
+              "energyResidual": 4.71746951338099e-10
+            }
+          ]
+        },
+        {
+          "t0": 0.22599999999999998,
+          "t1": 0.22640000000000002,
+          "patches": [
+            {
+              "start": 0.1555987518197257,
+              "end": 0.16431228192163036,
+              "family": 3,
+              "centered": null,
+              "fitResidual": 0.00005055498649708666,
+              "cellResidual": 0.013692988094558023,
+              "integralResidual": 0.005681140965480533,
+              "transportResidual": 3.010386822584651e-8,
+              "energyResidual": 1.1424838260457843e-9
+            }
+          ]
+        },
+        {
+          "t0": 0.22640000000000002,
+          "t1": 0.22677683720175357,
+          "patches": [
+            {
+              "start": 0.1555987518197257,
+              "end": 0.16431228192163036,
+              "family": 3,
+              "centered": null,
+              "fitResidual": 0.0000394097327592106,
+              "cellResidual": 0.01274178838893725,
+              "integralResidual": 0.004933288057047741,
+              "transportResidual": 1.7377530898832123e-8,
+              "energyResidual": 4.676606122302199e-10
+            }
+          ]
+        },
+        {
+          "t0": 0.22677683720175357,
+          "t1": 0.22679999999999997,
+          "patches": [
+            {
+              "start": 0.1555987518197257,
+              "end": 0.16680186195074595,
+              "family": 3,
+              "centered": null,
+              "fitResidual": 0.00003426235358005308,
+              "cellResidual": 0.01243138313382681,
+              "integralResidual": 0.00318880151812955,
+              "transportResidual": 2.055774781927872e-9,
+              "energyResidual": 1.1778607870542075e-10
+            }
+          ]
+        },
+        {
+          "t0": 0.22679999999999997,
+          "t1": 0.22719999999999999,
+          "patches": [
+            {
+              "start": 0.1568435418342835,
+              "end": 0.16555707193618815,
+              "family": 3,
+              "centered": null,
+              "fitResidual": 0.000034105876124226797,
+              "cellResidual": 0.012389397830510978,
+              "integralResidual": 0.005338684883094252,
+              "transportResidual": 1.9688848554751937e-8,
+              "energyResidual": 6.858806061926899e-10
+            }
+          ]
+        },
+        {
+          "t0": 0.22719999999999999,
+          "t1": 0.2276,
+          "patches": [
+            {
+              "start": 0.1568435418342835,
+              "end": 0.16555707193618815,
+              "family": 3,
+              "centered": null,
+              "fitResidual": 0.00002919638236163156,
+              "cellResidual": 0.01135774558669817,
+              "integralResidual": 0.005104311826855937,
+              "transportResidual": 2.674065598382603e-8,
+              "energyResidual": 9.89803069901804e-10
+            }
+          ]
+        },
+        {
+          "t0": 0.2276,
+          "t1": 0.22799999999999998,
+          "patches": [
+            {
+              "start": 0.1568435418342835,
+              "end": 0.16680186195074595,
+              "family": 3,
+              "centered": null,
+              "fitResidual": 0.00005059030997662166,
+              "cellResidual": 0.011884489700664311,
+              "integralResidual": 0.003670806263572934,
+              "transportResidual": 1.5933481015335484e-8,
+              "energyResidual": 7.105250379954361e-10
+            }
+          ]
+        },
+        {
+          "t0": 0.22799999999999998,
+          "t1": 0.22824607751266984,
+          "patches": [
+            {
+              "start": 0.1568435418342835,
+              "end": 0.16680186195074595,
+              "family": 3,
+              "centered": null,
+              "fitResidual": 0.00004538032850974289,
+              "cellResidual": 0.011520707537151141,
+              "integralResidual": 0.00304897744170635,
+              "transportResidual": 1.7690963711802672e-8,
+              "energyResidual": 1.2385312493738427e-9
+            }
+          ]
+        },
+        {
+          "t0": 0.22824607751266984,
+          "t1": 0.2284,
+          "patches": [
+            {
+              "start": 0.1568435418342835,
+              "end": 0.16680186195074595,
+              "family": 3,
+              "centered": null,
+              "fitResidual": 0.00004460830677116054,
+              "cellResidual": 0.013073024900704824,
+              "integralResidual": 0.0026120276053601373,
+              "transportResidual": 9.483479356230746e-9,
+              "energyResidual": 4.4384878954980153e-10
+            }
+          ]
+        },
+        {
+          "t0": 0.2284,
+          "t1": 0.2288,
+          "patches": [
+            {
+              "start": 0.15808833184884133,
+              "end": 0.16680186195074595,
+              "family": 3,
+              "centered": null,
+              "fitResidual": 0.00004502632921315771,
+              "cellResidual": 0.0102141082491954,
+              "integralResidual": 0.004711672195198939,
+              "transportResidual": 2.591648557246712e-8,
+              "energyResidual": 1.023003509374106e-9
+            }
+          ]
+        },
+        {
+          "t0": 0.2288,
+          "t1": 0.22919999999999996,
+          "patches": [
+            {
+              "start": 0.15808833184884133,
+              "end": 0.16680186195074595,
+              "family": 3,
+              "centered": null,
+              "fitResidual": 0.00004932728543993507,
+              "cellResidual": 0.01061529062863727,
+              "integralResidual": 0.004248248775170748,
+              "transportResidual": 1.6583362963291316e-8,
+              "energyResidual": 9.524962719705033e-10
+            }
+          ]
+        },
+        {
+          "t0": 0.22919999999999996,
+          "t1": 0.2296,
+          "patches": [
+            {
+              "start": 0.15808833184884133,
+              "end": 0.16804665196530377,
+              "family": 3,
+              "centered": null,
+              "fitResidual": 0.000060184974165820756,
+              "cellResidual": 0.010639011963738941,
+              "integralResidual": 0.0032141687020236713,
+              "transportResidual": 1.7310689731225245e-8,
+              "energyResidual": 2.066691885623215e-9
+            }
+          ]
+        },
+        {
+          "t0": 0.23,
+          "t1": 0.23040000000000002,
+          "patches": [
+            {
+              "start": 0.15933312186339912,
+              "end": 0.16929144197986157,
+              "family": 3,
+              "centered": null,
+              "fitResidual": 0.00003095257202531702,
+              "cellResidual": 0.010446981152225508,
+              "integralResidual": 0.0030702561787763517,
+              "transportResidual": 1.8294742375414263e-8,
+              "energyResidual": 8.573974763935187e-10
+            }
+          ]
+        },
+        {
+          "t0": 0.23040000000000002,
+          "t1": 0.23079999999999998,
+          "patches": [
+            {
+              "start": 0.15933312186339912,
+              "end": 0.17053623199441936,
+              "family": 3,
+              "centered": null,
+              "fitResidual": 0.00003467133369851661,
+              "cellResidual": 0.012972887283042713,
+              "integralResidual": 0.0022878215995150828,
+              "transportResidual": 1.7339959537503208e-8,
+              "energyResidual": 1.7023798166504186e-9
+            }
+          ]
+        },
+        {
+          "t0": 0.23079999999999998,
+          "t1": 0.2311845581345024,
+          "patches": [
+            {
+              "start": 0.16057791187795692,
+              "end": 0.16929144197986157,
+              "family": 3,
+              "centered": null,
+              "fitResidual": 0.000014157294825188907,
+              "cellResidual": 0.009679950081612331,
+              "integralResidual": 0.0044450641833700625,
+              "transportResidual": 2.4466644529664435e-8,
+              "energyResidual": 1.0751814711892594e-9
+            }
+          ]
+        },
+        {
+          "t0": 0.23199999999999998,
+          "t1": 0.2324,
+          "patches": [
+            {
+              "start": 0.16182270189251474,
+              "end": 0.17178102200897719,
+              "family": 3,
+              "centered": null,
+              "fitResidual": 0.00001464540379604428,
+              "cellResidual": 0.01158720901567477,
+              "integralResidual": 0.003799256629128842,
+              "transportResidual": 2.6509198786066592e-8,
+              "energyResidual": 1.0473337739822447e-9
+            }
+          ]
+        },
+        {
+          "t0": 0.2332,
+          "t1": 0.2336,
+          "patches": [
+            {
+              "start": 0.16306749190707254,
+              "end": 0.1742706020380928,
+              "family": 3,
+              "centered": null,
+              "fitResidual": 0.000016101012950753063,
+              "cellResidual": 0.011811654660361944,
+              "integralResidual": 0.0031270357849217606,
+              "transportResidual": 2.8416499563758043e-8,
+              "energyResidual": 1.1367922872830037e-9
+            }
+          ]
+        },
+        {
+          "t0": 0.2336,
+          "t1": 0.234,
+          "patches": [
+            {
+              "start": 0.16306749190707254,
+              "end": 0.1742706020380928,
+              "family": 3,
+              "centered": null,
+              "fitResidual": 0.000018153310002861025,
+              "cellResidual": 0.01151227931886363,
+              "integralResidual": 0.0026806265059285917,
+              "transportResidual": 1.495050629903445e-8,
+              "energyResidual": 1.140678781404622e-9
+            }
+          ]
+        },
+        {
+          "t0": 0.23439999999999997,
+          "t1": 0.23479999999999998,
+          "patches": [
+            {
+              "start": 0.16431228192163036,
+              "end": 0.1755153920526506,
+              "family": 3,
+              "centered": null,
+              "fitResidual": 0.000015928258083417163,
+              "cellResidual": 0.010674317630166734,
+              "integralResidual": 0.0030955835912637587,
+              "transportResidual": 2.8482935889983126e-8,
+              "energyResidual": 1.2531641061096864e-9
+            }
+          ]
+        },
+        {
+          "t0": 0.23479999999999998,
+          "t1": 0.23520000000000002,
+          "patches": [
+            {
+              "start": 0.16431228192163036,
+              "end": 0.1755153920526506,
+              "family": 3,
+              "centered": null,
+              "fitResidual": 0.000016819891368668373,
+              "cellResidual": 0.01060756305407447,
+              "integralResidual": 0.0026682290909376336,
+              "transportResidual": 1.3390006800447088e-8,
+              "energyResidual": 9.420875705084947e-10
+            }
+          ]
+        },
+        {
+          "t0": 0.23520000000000002,
+          "t1": 0.2355922790672512,
+          "patches": [
+            {
+              "start": 0.16555707193618815,
+              "end": 0.1767601820672084,
+              "family": 3,
+              "centered": null,
+              "fitResidual": 0.00002306586334335722,
+              "cellResidual": 0.009618605135761626,
+              "integralResidual": 0.0036256546832368923,
+              "transportResidual": 1.914094540781459e-8,
+              "energyResidual": 1.2022087159172383e-9
+            }
+          ]
+        },
+        {
+          "t0": 0.23559999999999998,
+          "t1": 0.236,
+          "patches": [
+            {
+              "start": 0.16555707193618815,
+              "end": 0.1767601820672084,
+              "family": 3,
+              "centered": null,
+              "fitResidual": 0.000022416624505413498,
+              "cellResidual": 0.009272586518469591,
+              "integralResidual": 0.003491692214344771,
+              "transportResidual": 2.8085560912451105e-8,
+              "energyResidual": 1.4623530132207925e-9
+            }
+          ]
+        },
+        {
+          "t0": 0.236,
+          "t1": 0.2364,
+          "patches": [
+            {
+              "start": 0.16555707193618815,
+              "end": 0.17800497208176622,
+              "family": 3,
+              "centered": null,
+              "fitResidual": 0.00002136257945134592,
+              "cellResidual": 0.009343649287551305,
+              "integralResidual": 0.002679763715439883,
+              "transportResidual": 2.048098348066041e-8,
+              "energyResidual": 5.525331764359771e-10
+            }
+          ]
+        },
+        {
+          "t0": 0.2364,
+          "t1": 0.23679999999999998,
+          "patches": [
+            {
+              "start": 0.16680186195074595,
+              "end": 0.17800497208176622,
+              "family": 3,
+              "centered": null,
+              "fitResidual": 0.000025414249972506898,
+              "cellResidual": 0.008533418691487061,
+              "integralResidual": 0.003520298921813802,
+              "transportResidual": 1.9291302488251487e-8,
+              "energyResidual": 1.0833495417735267e-9
+            }
+          ]
+        },
+        {
+          "t0": 0.2372,
+          "t1": 0.2376,
+          "patches": [
+            {
+              "start": 0.16680186195074595,
+              "end": 0.179249762096324,
+              "family": 3,
+              "centered": null,
+              "fitResidual": 0.000026002683390003362,
+              "cellResidual": 0.011988510424422427,
+              "integralResidual": 0.0021985980682582146,
+              "transportResidual": 1.3624353472548746e-8,
+              "energyResidual": 1.2649126895506398e-9
+            }
+          ]
+        },
+        {
+          "t0": 0.2376,
+          "t1": 0.23799999999999996,
+          "patches": [
+            {
+              "start": 0.16804665196530377,
+              "end": 0.179249762096324,
+              "family": 3,
+              "centered": null,
+              "fitResidual": 0.000019813858945638806,
+              "cellResidual": 0.00886011270568476,
+              "integralResidual": 0.0035448716241147614,
+              "transportResidual": 1.9586899442572263e-8,
+              "energyResidual": 1.1920741499515767e-9
+            }
+          ]
+        },
+        {
+          "t0": 0.23799999999999996,
+          "t1": 0.23839999999999997,
+          "patches": [
+            {
+              "start": 0.16804665196530377,
+              "end": 0.18049455211088183,
+              "family": 3,
+              "centered": null,
+              "fitResidual": 0.00002158520665127514,
+              "cellResidual": 0.008631629619780616,
+              "integralResidual": 0.003062501963979199,
+              "transportResidual": 2.727455091323269e-8,
+              "energyResidual": 1.8987631755974047e-9
+            }
+          ]
+        },
+        {
+          "t0": 0.23853075968908372,
+          "t1": 0.2388,
+          "patches": [
+            {
+              "start": 0.16804665196530377,
+              "end": 0.18173934212543963,
+              "family": 3,
+              "centered": null,
+              "fitResidual": 0.000025653932868007956,
+              "cellResidual": 0.011027824745341934,
+              "integralResidual": 0.001985105421491886,
+              "transportResidual": 1.1714706491227636e-8,
+              "energyResidual": 8.014393115537472e-10
+            }
+          ]
+        },
+        {
+          "t0": 0.2388,
+          "t1": 0.23919999999999997,
+          "patches": [
+            {
+              "start": 0.16929144197986157,
+              "end": 0.18049455211088183,
+              "family": 3,
+              "centered": null,
+              "fitResidual": 0.000019196211675821335,
+              "cellResidual": 0.008199061470450858,
+              "integralResidual": 0.0034612722478101487,
+              "transportResidual": 1.9431295681277088e-8,
+              "energyResidual": 1.1305616046828266e-9
+            }
+          ]
+        },
+        {
+          "t0": 0.23919999999999997,
+          "t1": 0.23959999999999998,
+          "patches": [
+            {
+              "start": 0.16929144197986157,
+              "end": 0.18173934212543963,
+              "family": 3,
+              "centered": null,
+              "fitResidual": 0.000021378835173499373,
+              "cellResidual": 0.008264103708270276,
+              "integralResidual": 0.003033504275811809,
+              "transportResidual": 2.6629618203003263e-8,
+              "energyResidual": 1.7505083520641023e-9
+            }
+          ]
+        },
+        {
+          "t0": 0.23959999999999998,
+          "t1": 0.24,
+          "patches": [
+            {
+              "start": 0.16929144197986157,
+              "end": 0.18049455211088183,
+              "family": 3,
+              "centered": null,
+              "fitResidual": 0.000017032029532445583,
+              "cellResidual": 0.008181642787529145,
+              "integralResidual": 0.0028606745253582054,
+              "transportResidual": 1.9848979260992647e-8,
+              "energyResidual": 5.519275733820931e-10
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "dense_fan_fan",
+      "problem": {
+        "material": {
+          "lambda": 0.3380281690140845,
+          "mu": 0.33098591549295775,
+          "nu": 0.147887323943662,
+          "alpha": 0.08450704225352113,
+          "beta": -0.02112676056338028
+        },
+        "F0": [
+          0,
+          0,
+          0
+        ],
+        "pulses": [
+          {
+            "start": 0,
+            "duration": 0.08,
+            "d": 0.002,
+            "h": 0.002
+          }
+        ],
+        "tEnd": 0.23,
+        "length": 1,
+        "frames": 61,
+        "cellsPerL": 800,
+        "fanStep": 0.00025,
+        "semianalytic": true,
+        "interactionMode": "characteristic",
+        "fanRecovery": true
+      },
+      "tEnd": 0.23,
+      "N": 144,
+      "steps": 142,
+      "failure": null,
+      "fronts": 3,
+      "untracked": 0,
+      "work": 5.560742699852345e-7,
+      "energyGain": 5.527344183067214e-7,
+      "shockDissipation": 1.52908698971715e-9,
+      "relativeEnergyResidual": 0.0032563360445432895,
+      "kinematicError": 5.282918503482156e-9,
+      "shearKinematicError": 1.1888566281979037e-8,
+      "cellUpdates": 10671,
+      "constantCellUpdates": 137,
+      "recoveryChecks": {
+        "candidates": 289,
+        "accepted": 79,
+        "recoveredCellUpdates": 384,
+        "maxFitResidual": 0.011128816486662191,
+        "maxCellResidual": 0.01458119669568242,
+        "maxIntegralResidual": 0.007990847058887989,
+        "maxTransportResidual": 0.0000015302099081082247,
+        "maxEnergyResidual": 3.2610497997643226e-7,
+        "centered": 23,
+        "families": [
+          32,
+          0,
+          47,
+          0
+        ]
+      },
+      "recoveryHistory": [
+        {
+          "t0": 0.18578870801056932,
+          "t1": 0.1862525878571435,
+          "patches": [
+            {
+              "start": 0.11609177492445014,
+              "end": 0.11734007357955174,
+              "family": 2,
+              "centered": {
+                "x": 0.0008974949538667204,
+                "age": 0.18440955093863004,
+                "relativeResidual": 0.0019357178888023377
+              },
+              "fitResidual": 0.006109854464758026,
+              "cellResidual": 0.00494507899578217,
+              "integralResidual": 0.00494507899578217,
+              "transportResidual": 2.9879416021150703e-7,
+              "energyResidual": 1.3963014671946493e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.18671649390968276,
+          "t1": 0.18718009325321008,
+          "patches": [
+            {
+              "start": 0.11734007357955174,
+              "end": 0.11858837223465336,
+              "family": 2,
+              "centered": {
+                "x": 0.0007644269372304863,
+                "age": 0.18554095289195158,
+                "relativeResidual": 0.0014573930450154063
+              },
+              "fitResidual": 0.004399034415901847,
+              "cellResidual": 0.0021967223942835792,
+              "integralResidual": 0.0021967223942835792,
+              "transportResidual": 5.165748479875699e-7,
+              "energyResidual": 2.5046197570664036e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.18718009325321008,
+          "t1": 0.18726241774355035,
+          "patches": [
+            {
+              "start": 0.11609177492445014,
+              "end": 0.11983667088975497,
+              "family": 2,
+              "centered": {
+                "x": 0.0009021193358669521,
+                "age": 0.18581019654092248,
+                "relativeResidual": 0.0015075620741132653
+              },
+              "fitResidual": 0.008506803942999925,
+              "cellResidual": 0.008190822335575764,
+              "integralResidual": 0.007086513656806022,
+              "transportResidual": 1.490847214156513e-7,
+              "energyResidual": 7.575042209568761e-8
+            }
+          ]
+        },
+        {
+          "t0": 0.18726241774355035,
+          "t1": 0.1877255445499903,
+          "patches": [
+            {
+              "start": 0.11734007357955174,
+              "end": 0.11983667088975497,
+              "family": 2,
+              "centered": {
+                "x": 0.0009731845164915182,
+                "age": 0.18578448757317778,
+                "relativeResidual": 0.0013455413362617875
+              },
+              "fitResidual": 0.007721564480754463,
+              "cellResidual": 0.006570178380437668,
+              "integralResidual": 0.006247564561203744,
+              "transportResidual": 4.175427610523865e-7,
+              "energyResidual": 2.0185462173336645e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.1877255445499903,
+          "t1": 0.18783333333333335,
+          "patches": [
+            {
+              "start": 0.11734007357955174,
+              "end": 0.12108496954485659,
+              "family": 2,
+              "centered": {
+                "x": 0.0007995217836641588,
+                "age": 0.18647786489093332,
+                "relativeResidual": 0.0009101706909087238
+              },
+              "fitResidual": 0.004438732054840183,
+              "cellResidual": 0.00435824989268619,
+              "integralResidual": 0.0031016491292038756,
+              "transportResidual": 5.03649024403309e-7,
+              "energyResidual": 2.0020590347331905e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.18783333333333335,
+          "t1": 0.1882962349839447,
+          "patches": [
+            {
+              "start": 0.11858837223465336,
+              "end": 0.12108496954485659,
+              "family": 2,
+              "centered": {
+                "x": 0.000739667816477621,
+                "age": 0.18668544513909957,
+                "relativeResidual": 0.0014297438334622825
+              },
+              "fitResidual": 0.0030617047448929517,
+              "cellResidual": 0.002994456628999343,
+              "integralResidual": 0.002282293319974881,
+              "transportResidual": 2.60445200764403e-7,
+              "energyResidual": 1.3050845759056438e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.1882962349839447,
+          "t1": 0.18873612747653137,
+          "patches": [
+            {
+              "start": 0.11858837223465336,
+              "end": 0.12108496954485659,
+              "family": 2,
+              "centered": {
+                "x": 0.000962040565238978,
+                "age": 0.18682385884999186,
+                "relativeResidual": 0.0011446882618542005
+              },
+              "fitResidual": 0.006189639706898239,
+              "cellResidual": 0.003481497145174858,
+              "integralResidual": 0.0027859543583254563,
+              "transportResidual": 2.736991182693762e-7,
+              "energyResidual": 1.3720782769549709e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.18873612747653137,
+          "t1": 0.18919869034276257,
+          "patches": [
+            {
+              "start": 0.11983667088975497,
+              "end": 0.12233326819995821,
+              "family": 2,
+              "centered": {
+                "x": 0.000842981158555911,
+                "age": 0.18742984187413367,
+                "relativeResidual": 0.0013494309552156524
+              },
+              "fitResidual": 0.0020940257265387304,
+              "cellResidual": 0.0020267125725272794,
+              "integralResidual": 0.0018399469316668026,
+              "transportResidual": 2.4449082331448794e-7,
+              "energyResidual": 1.104538615610249e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.18919869034276257,
+          "t1": 0.18966126947776915,
+          "patches": [
+            {
+              "start": 0.11983667088975497,
+              "end": 0.12358156685505982,
+              "family": 2,
+              "centered": {
+                "x": 0.0010783720351894843,
+                "age": 0.18753896886107646,
+                "relativeResidual": 0.0014089693084643232
+              },
+              "fitResidual": 0.004319048835278927,
+              "cellResidual": 0.004221501474490836,
+              "integralResidual": 0.0022786486150103602,
+              "transportResidual": 3.2356424643771313e-7,
+              "energyResidual": 1.384236173869135e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.18966126947776915,
+          "t1": 0.19012368588016162,
+          "patches": [
+            {
+              "start": 0.11983667088975497,
+              "end": 0.12358156685505982,
+              "family": 2,
+              "centered": {
+                "x": 0.0012052952202012551,
+                "age": 0.18783502532447227,
+                "relativeResidual": 0.003391679246348546
+              },
+              "fitResidual": 0.008752076397354272,
+              "cellResidual": 0.00885007142859575,
+              "integralResidual": 0.007161281101279106,
+              "transportResidual": 2.0522313478817267e-7,
+              "energyResidual": 9.869552551100293e-8
+            }
+          ]
+        },
+        {
+          "t0": 0.19012368588016162,
+          "t1": 0.1902098372095124,
+          "patches": [
+            {
+              "start": 0.11983667088975497,
+              "end": 0.12482986551016144,
+              "family": 2,
+              "centered": {
+                "x": 0.0009903473044758776,
+                "age": 0.18858579157390506,
+                "relativeResidual": 0.0032491050766665234
+              },
+              "fitResidual": 0.003702217944491882,
+              "cellResidual": 0.0036491159187282624,
+              "integralResidual": 0.0017511798303470705,
+              "transportResidual": 8.946862992016724e-8,
+              "energyResidual": 4.286070693571541e-8
+            }
+          ]
+        },
+        {
+          "t0": 0.1902098372095124,
+          "t1": 0.19067200465562234,
+          "patches": [
+            {
+              "start": 0.12108496954485659,
+              "end": 0.12482986551016144,
+              "family": 2,
+              "centered": {
+                "x": 0.0009427710366643749,
+                "age": 0.18875030166206533,
+                "relativeResidual": 0.0026990751436122822
+              },
+              "fitResidual": 0.0024403636712447088,
+              "cellResidual": 0.002403215972440629,
+              "integralResidual": 0.000741496017763526,
+              "transportResidual": 2.4767758186176366e-7,
+              "energyResidual": 9.884390336749582e-8
+            }
+          ]
+        },
+        {
+          "t0": 0.19067200465562234,
+          "t1": 0.19113418303572327,
+          "patches": [
+            {
+              "start": 0.12108496954485659,
+              "end": 0.12607816416526305,
+              "family": 2,
+              "centered": {
+                "x": 0.001370912968626098,
+                "age": 0.1885715320296416,
+                "relativeResidual": 0.0026883956627533536
+              },
+              "fitResidual": 0.005990815886021609,
+              "cellResidual": 0.006075965607549104,
+              "integralResidual": 0.004355314369084541,
+              "transportResidual": 2.8199059731702203e-7,
+              "energyResidual": 1.0433087420345482e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.19113418303572327,
+          "t1": 0.19159625874405167,
+          "patches": [
+            {
+              "start": 0.12233326819995821,
+              "end": 0.12607816416526305,
+              "family": 2,
+              "centered": {
+                "x": 0.0010159099327442384,
+                "age": 0.18956588295787966,
+                "relativeResidual": 0.0074810602365819835
+              },
+              "fitResidual": 0.0024810448793352014,
+              "cellResidual": 0.0025829911992243672,
+              "integralResidual": 0.001207864456001854,
+              "transportResidual": 4.218798556914416e-7,
+              "energyResidual": 7.71230476042569e-8
+            }
+          ]
+        },
+        {
+          "t0": 0.19159625874405167,
+          "t1": 0.19166666666666668,
+          "patches": [
+            {
+              "start": 0.12108496954485659,
+              "end": 0.12732646282036467,
+              "family": 2,
+              "centered": {
+                "x": 0.0014365455367098684,
+                "age": 0.1893929931348759,
+                "relativeResidual": 0.005532630745842879
+              },
+              "fitResidual": 0.005614834106631576,
+              "cellResidual": 0.005683245300044057,
+              "integralResidual": 0.003911820024738823,
+              "transportResidual": 4.186471571015709e-7,
+              "energyResidual": 1.3022541321918304e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.19166666666666668,
+          "t1": 0.19168354694249343,
+          "patches": [
+            {
+              "start": 0.12108496954485659,
+              "end": 0.12732646282036467,
+              "family": 2,
+              "centered": {
+                "x": 0.001504477502242349,
+                "age": 0.18936163485006421,
+                "relativeResidual": 0.005268440384382995
+              },
+              "fitResidual": 0.006253176042933743,
+              "cellResidual": 0.006320058902690655,
+              "integralResidual": 0.004554159687039671,
+              "transportResidual": 9.561516888692984e-8,
+              "energyResidual": 3.0125819173454566e-8
+            }
+          ]
+        },
+        {
+          "t0": 0.19168354694249343,
+          "t1": 0.19214547069670856,
+          "patches": [
+            {
+              "start": 0.12233326819995821,
+              "end": 0.12732646282036467,
+              "family": 2,
+              "centered": {
+                "x": 0.0014275300615156084,
+                "age": 0.1894989361225865,
+                "relativeResidual": 0.003761411106177203
+              },
+              "fitResidual": 0.005426247856060195,
+              "cellResidual": 0.005482584066352282,
+              "integralResidual": 0.00411127169541144,
+              "transportResidual": 3.316608835478042e-7,
+              "energyResidual": 7.945600358906449e-8
+            }
+          ]
+        },
+        {
+          "t0": 0.19214547069670856,
+          "t1": 0.1926074001892598,
+          "patches": [
+            {
+              "start": 0.12358156685505982,
+              "end": 0.1285747614754663,
+              "family": 2,
+              "centered": {
+                "x": 0.0015265356605415892,
+                "age": 0.1897809216071575,
+                "relativeResidual": 0.004849288450774695
+              },
+              "fitResidual": 0.001768496249730995,
+              "cellResidual": 0.0034908833416855,
+              "integralResidual": 0.0014197363229092744,
+              "transportResidual": 6.023013273696221e-7,
+              "energyResidual": 8.563982860195646e-8
+            }
+          ]
+        },
+        {
+          "t0": 0.1926074001892598,
+          "t1": 0.1930692801874499,
+          "patches": [
+            {
+              "start": 0.12358156685505982,
+              "end": 0.1285747614754663,
+              "family": 2,
+              "centered": {
+                "x": 0.0014716591242032034,
+                "age": 0.1903452011183849,
+                "relativeResidual": 0.012340364773766333
+              },
+              "fitResidual": 0.004776178185547183,
+              "cellResidual": 0.0037910638153291986,
+              "integralResidual": 0.0025928811086749115,
+              "transportResidual": 6.498500274760882e-7,
+              "energyResidual": 2.0586340600183204e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.1930692801874499,
+          "t1": 0.19315725667547445,
+          "patches": [
+            {
+              "start": 0.12358156685505982,
+              "end": 0.12982306013056788,
+              "family": 2,
+              "centered": {
+                "x": 0.0016234826075051112,
+                "age": 0.19054150215676807,
+                "relativeResidual": 0.010248743609170993
+              },
+              "fitResidual": 0.004224531183907588,
+              "cellResidual": 0.005142567151966144,
+              "integralResidual": 0.0033958902454020905,
+              "transportResidual": 8.13784221679558e-7,
+              "energyResidual": 2.344995311574678e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.19315725667547445,
+          "t1": 0.19361907579992962,
+          "patches": [
+            {
+              "start": 0.12482986551016144,
+              "end": 0.12982306013056788,
+              "family": 2,
+              "centered": {
+                "x": 0.002518740486634613,
+                "age": 0.18925529637260396,
+                "relativeResidual": 0.007545572297785267
+              },
+              "fitResidual": 0.002906230319646572,
+              "cellResidual": 0.00368350078441064,
+              "integralResidual": 0.0022456068355409045,
+              "transportResidual": 5.136034237767699e-7,
+              "energyResidual": 1.7227229867606175e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.19361907579992962,
+          "t1": 0.19408089591330455,
+          "patches": [
+            {
+              "start": 0.12482986551016144,
+              "end": 0.1310713587856695,
+              "family": 2,
+              "centered": {
+                "x": 0.0033791833316418746,
+                "age": 0.18840476295573594,
+                "relativeResidual": 0.00804727901767744
+              },
+              "fitResidual": 0.00216929569451706,
+              "cellResidual": 0.009307852060649264,
+              "integralResidual": 0.002748640475621788,
+              "transportResidual": 9.809858786092668e-7,
+              "energyResidual": 2.8248459876281233e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.19408089591330455,
+          "t1": 0.19454271191299438,
+          "patches": [
+            {
+              "start": 0.12482986551016144,
+              "end": 0.1310713587856695,
+              "family": 2,
+              "centered": {
+                "x": 0.0028080245249981206,
+                "age": 0.1897697108402168,
+                "relativeResidual": 0.02980633588307213
+              },
+              "fitResidual": 0.005230154865560286,
+              "cellResidual": 0.009943279967442029,
+              "integralResidual": 0.004633867401216213,
+              "transportResidual": 9.129298993298314e-7,
+              "energyResidual": 2.675494066639823e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.19454271191299438,
+          "t1": 0.19463096640845545,
+          "patches": [
+            {
+              "start": 0.12482986551016144,
+              "end": 0.13231965744077112,
+              "family": 2,
+              "centered": null,
+              "fitResidual": 0.0027850355226084716,
+              "cellResidual": 0.009188651210312837,
+              "integralResidual": 0.002449214772692256,
+              "transportResidual": 2.744433719856292e-7,
+              "energyResidual": 8.327481541163696e-8
+            }
+          ]
+        },
+        {
+          "t0": 0.19463096640845545,
+          "t1": 0.1950927820329382,
+          "patches": [
+            {
+              "start": 0.12607816416526305,
+              "end": 0.13231965744077112,
+              "family": 2,
+              "centered": null,
+              "fitResidual": 0.0030082348750098383,
+              "cellResidual": 0.008392007998880804,
+              "integralResidual": 0.0028362364575494252,
+              "transportResidual": 9.446935859105591e-7,
+              "energyResidual": 1.9886583542638618e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.1950927820329382,
+          "t1": 0.1955,
+          "patches": [
+            {
+              "start": 0.12732646282036467,
+              "end": 0.13356795609587274,
+              "family": 2,
+              "centered": null,
+              "fitResidual": 0.0021031646428318336,
+              "cellResidual": 0.012104189530680844,
+              "integralResidual": 0.0014420805074671734,
+              "transportResidual": 7.166726826804282e-7,
+              "energyResidual": 1.4245521179310166e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.19596181562519888,
+          "t1": 0.19610467614143648,
+          "patches": [
+            {
+              "start": 0.12607816416526305,
+              "end": 0.13481625475097436,
+              "family": 2,
+              "centered": null,
+              "fitResidual": 0.00416687129488872,
+              "cellResidual": 0.00857190260146012,
+              "integralResidual": 0.0024021020033052976,
+              "transportResidual": 5.69431344085376e-7,
+              "energyResidual": 1.6321879728258896e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.19610467614143648,
+          "t1": 0.19656649176590452,
+          "patches": [
+            {
+              "start": 0.12732646282036467,
+              "end": 0.13356795609587274,
+              "family": 2,
+              "centered": null,
+              "fitResidual": 0.00459758185473404,
+              "cellResidual": 0.009208546987731317,
+              "integralResidual": 0.0033078402219898087,
+              "transportResidual": 6.778326031666263e-7,
+              "energyResidual": 1.2841099118592444e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.19850201712280519,
+          "t1": 0.1989638327468106,
+          "patches": [
+            {
+              "start": 0.12982306013056788,
+              "end": 0.13606455340607596,
+              "family": 2,
+              "centered": null,
+              "fitResidual": 0.006811809022839833,
+              "cellResidual": 0.01395091964632324,
+              "integralResidual": 0.005501122641977357,
+              "transportResidual": 7.646400194064017e-7,
+              "energyResidual": 1.6229883622073118e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.1989638327468106,
+          "t1": 0.19905209560739853,
+          "patches": [
+            {
+              "start": 0.12982306013056788,
+              "end": 0.13606455340607596,
+              "family": 2,
+              "centered": null,
+              "fitResidual": 0.0021874757248152047,
+              "cellResidual": 0.012701061447132624,
+              "integralResidual": 0.0008195589955694721,
+              "transportResidual": 7.613844091646596e-7,
+              "energyResidual": 2.0549763704931925e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.19905209560739853,
+          "t1": 0.19933333333333333,
+          "patches": [
+            {
+              "start": 0.12982306013056788,
+              "end": 0.13731285206117758,
+              "family": 2,
+              "centered": null,
+              "fitResidual": 0.0014573368336139251,
+              "cellResidual": 0.01136893952633501,
+              "integralResidual": 0.0010047934210292056,
+              "transportResidual": 8.131257387717794e-7,
+              "energyResidual": 2.0622053306989134e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.19933333333333333,
+          "t1": 0.19979514895752878,
+          "patches": [
+            {
+              "start": 0.1310713587856695,
+              "end": 0.13606455340607596,
+              "family": 2,
+              "centered": null,
+              "fitResidual": 0.003319524714238794,
+              "cellResidual": 0.01002551892083736,
+              "integralResidual": 0.003161804876868156,
+              "transportResidual": 9.909122379958411e-7,
+              "energyResidual": 2.547673170952433e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.19979514895752878,
+          "t1": 0.20025696458164155,
+          "patches": [
+            {
+              "start": 0.13231965744077112,
+              "end": 0.13606455340607596,
+              "family": 2,
+              "centered": null,
+              "fitResidual": 0.0026119831429307827,
+              "cellResidual": 0.01018318051235942,
+              "integralResidual": 0.002078931432006805,
+              "transportResidual": 9.778368233101318e-7,
+              "energyResidual": 2.1475267198411519e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.20025696458164155,
+          "t1": 0.20052580534037956,
+          "patches": [
+            {
+              "start": 0.1310713587856695,
+              "end": 0.13731285206117758,
+              "family": 2,
+              "centered": null,
+              "fitResidual": 0.003086683309090511,
+              "cellResidual": 0.011067408171457014,
+              "integralResidual": 0.0022487289497084353,
+              "transportResidual": 7.63425224240741e-7,
+              "energyResidual": 2.3666022791304816e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.20052580534037956,
+          "t1": 0.20098762096456044,
+          "patches": [
+            {
+              "start": 0.13231965744077112,
+              "end": 0.13731285206117758,
+              "family": 2,
+              "centered": null,
+              "fitResidual": 0.004791894890707235,
+              "cellResidual": 0.011275921860130126,
+              "integralResidual": 0.0038517051614715015,
+              "transportResidual": 0.0000013341283570751826,
+              "energyResidual": 3.073402533851926e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.20098762096456044,
+          "t1": 0.20144943658834286,
+          "patches": [
+            {
+              "start": 0.13356795609587274,
+              "end": 0.13731285206117758,
+              "family": 2,
+              "centered": null,
+              "fitResidual": 0.004157688700080551,
+              "cellResidual": 0.011489646276334947,
+              "integralResidual": 0.001924315396473278,
+              "transportResidual": 0.0000012275013669607424,
+              "energyResidual": 2.7218680096239586e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.20144943658834286,
+          "t1": 0.2019112522126373,
+          "patches": [
+            {
+              "start": 0.13356795609587274,
+              "end": 0.13731285206117758,
+              "family": 2,
+              "centered": null,
+              "fitResidual": 0.0027315105639745983,
+              "cellResidual": 0.010965095393353943,
+              "integralResidual": 0.0024612637000726557,
+              "transportResidual": 0.0000012371086798752656,
+              "energyResidual": 2.2093631075740683e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.2019112522126373,
+          "t1": 0.20199951507336059,
+          "patches": [
+            {
+              "start": 0.13356795609587274,
+              "end": 0.13980944937138082,
+              "family": 2,
+              "centered": null,
+              "fitResidual": 0.0030204987641585697,
+              "cellResidual": 0.0118944645608389,
+              "integralResidual": 0.0030796202069791174,
+              "transportResidual": 4.310508871970113e-7,
+              "energyResidual": 1.3216253068767067e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.20199951507336059,
+          "t1": 0.2024613306975674,
+          "patches": [
+            {
+              "start": 0.13481625475097436,
+              "end": 0.1385611507162792,
+              "family": 2,
+              "centered": null,
+              "fitResidual": 0.0026478143155031857,
+              "cellResidual": 0.011652660445289465,
+              "integralResidual": 0.0042878174214508805,
+              "transportResidual": 0.0000015302099081082247,
+              "energyResidual": 3.2610497997643226e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.2024613306975674,
+          "t1": 0.2029231463215005,
+          "patches": [
+            {
+              "start": 0.13481625475097436,
+              "end": 0.1385611507162792,
+              "family": 2,
+              "centered": null,
+              "fitResidual": 0.0019943919707291155,
+              "cellResidual": 0.010291164644853796,
+              "integralResidual": 0.002208406712462749,
+              "transportResidual": 0.0000013225153187974185,
+              "energyResidual": 3.105536467352862e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.2029231463215005,
+          "t1": 0.2031666666666667,
+          "patches": [
+            {
+              "start": 0.13481625475097436,
+              "end": 0.1410577480264824,
+              "family": 2,
+              "centered": null,
+              "fitResidual": 0.0022441498924033218,
+              "cellResidual": 0.010984610493305196,
+              "integralResidual": 0.00442274701108973,
+              "transportResidual": 5.200453976792079e-7,
+              "energyResidual": 1.2061451722801658e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.2031666666666667,
+          "t1": 0.2034732248063416,
+          "patches": [
+            {
+              "start": 0.13481625475097436,
+              "end": 0.1410577480264824,
+              "family": 2,
+              "centered": null,
+              "fitResidual": 0.001324098344734993,
+              "cellResidual": 0.010834985204616577,
+              "integralResidual": 0.003752072914341423,
+              "transportResidual": 6.279817138512509e-7,
+              "energyResidual": 1.3056645050131507e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.2034732248063416,
+          "t1": 0.2039350404306233,
+          "patches": [
+            {
+              "start": 0.13606455340607596,
+              "end": 0.13980944937138082,
+              "family": 2,
+              "centered": null,
+              "fitResidual": 0.0018080982444655096,
+              "cellResidual": 0.010675242029726957,
+              "integralResidual": 0.005543535829668755,
+              "transportResidual": 0.0000012801459403770131,
+              "energyResidual": 2.395909487461144e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.2039350404306233,
+          "t1": 0.20439685605475422,
+          "patches": [
+            {
+              "start": 0.13606455340607596,
+              "end": 0.13980944937138082,
+              "family": 2,
+              "centered": null,
+              "fitResidual": 0.006007671954472696,
+              "cellResidual": 0.011229378773047369,
+              "integralResidual": 0.006181406519678759,
+              "transportResidual": 0.000001173799467390388,
+              "energyResidual": 2.439007226280335e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.20485867167889102,
+          "t1": 0.2049469345393226,
+          "patches": [
+            {
+              "start": 0.13606455340607596,
+              "end": 0.14230604668158403,
+              "family": 2,
+              "centered": null,
+              "fitResidual": 0.0023517431444243712,
+              "cellResidual": 0.009973465057280861,
+              "integralResidual": 0.004036000780627687,
+              "transportResidual": 5.209507841359386e-7,
+              "energyResidual": 1.1181773745940453e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.2049469345393226,
+          "t1": 0.20540875016343885,
+          "patches": [
+            {
+              "start": 0.13731285206117758,
+              "end": 0.1410577480264824,
+              "family": 2,
+              "centered": null,
+              "fitResidual": 0.002966545641450815,
+              "cellResidual": 0.01002837287943331,
+              "integralResidual": 0.007019531604889358,
+              "transportResidual": 0.0000012357307112609022,
+              "energyResidual": 3.075279452330292e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.2063323814116941,
+          "t1": 0.20642064427230364,
+          "patches": [
+            {
+              "start": 0.13731285206117758,
+              "end": 0.14355434533668565,
+              "family": 2,
+              "centered": null,
+              "fitResidual": 0.006817794905774396,
+              "cellResidual": 0.012261557258474458,
+              "integralResidual": 0.007422326402098296,
+              "transportResidual": 5.184711930990176e-7,
+              "energyResidual": 1.0148895831588616e-7
+            }
+          ]
+        },
+        {
+          "t0": 0.21572471829428705,
+          "t1": 0.21618653391832662,
+          "patches": [
+            {
+              "start": 0.05367684216936942,
+              "end": 0.05867003678977587,
+              "family": 0,
+              "centered": null,
+              "fitResidual": 0.011128816486662191,
+              "cellResidual": 0.014471710133676189,
+              "integralResidual": 0.007990847058887989,
+              "transportResidual": 4.425430580784568e-8,
+              "energyResidual": 1.2689513802457407e-8
+            }
+          ]
+        },
+        {
+          "t0": 0.2167366124031708,
+          "t1": 0.2171984280273766,
+          "patches": [
+            {
+              "start": 0.0524285435142678,
+              "end": 0.05742173813467426,
+              "family": 0,
+              "centered": null,
+              "fitResidual": 0.0009952340974918635,
+              "cellResidual": 0.01458119669568242,
+              "integralResidual": 0.007955381958601323,
+              "transportResidual": 4.0895569878002585e-8,
+              "energyResidual": 1.1725091670136676e-8
+            }
+          ]
+        },
+        {
+          "t0": 0.2171984280273766,
+          "t1": 0.2176602436515098,
+          "patches": [
+            {
+              "start": 0.0524285435142678,
+              "end": 0.05742173813467426,
+              "family": 0,
+              "centered": null,
+              "fitResidual": 0.0034585301587896503,
+              "cellResidual": 0.013823320264770867,
+              "integralResidual": 0.007815979714677828,
+              "transportResidual": 4.761270570675291e-8,
+              "energyResidual": 1.3655946976148233e-8
+            }
+          ]
+        },
+        {
+          "t0": 0.2176602436515098,
+          "t1": 0.2181220592756514,
+          "patches": [
+            {
+              "start": 0.05118024485916619,
+              "end": 0.05742173813467426,
+              "family": 0,
+              "centered": null,
+              "fitResidual": 0.009790353463271336,
+              "cellResidual": 0.013201927919247635,
+              "integralResidual": 0.00649514707256351,
+              "transportResidual": 5.514007781842164e-8,
+              "energyResidual": 1.582157067234082e-8
+            }
+          ]
+        },
+        {
+          "t0": 0.21850000000000003,
+          "t1": 0.21896181562397768,
+          "patches": [
+            {
+              "start": 0.049931946204064576,
+              "end": 0.056173439479572644,
+              "family": 0,
+              "centered": null,
+              "fitResidual": 0.0022742563228948603,
+              "cellResidual": 0.01354116754190705,
+              "integralResidual": 0.006460114650553317,
+              "transportResidual": 4.8614752102531945e-8,
+              "energyResidual": 1.3944150885703127e-8
+            }
+          ]
+        },
+        {
+          "t0": 0.21896181562397768,
+          "t1": 0.2194236312479936,
+          "patches": [
+            {
+              "start": 0.049931946204064576,
+              "end": 0.056173439479572644,
+              "family": 0,
+              "centered": null,
+              "fitResidual": 0.0035219434156273073,
+              "cellResidual": 0.013060532045287416,
+              "integralResidual": 0.006486267274208748,
+              "transportResidual": 5.665758358712585e-8,
+              "energyResidual": 1.6259378293268087e-8
+            }
+          ]
+        },
+        {
+          "t0": 0.2194236312479936,
+          "t1": 0.21968403186913285,
+          "patches": [
+            {
+              "start": 0.04868364754896296,
+              "end": 0.05742173813467426,
+              "family": 0,
+              "centered": null,
+              "fitResidual": 0.009781710511878032,
+              "cellResidual": 0.012971333161245727,
+              "integralResidual": 0.006040390060263183,
+              "transportResidual": 3.10489149456407e-8,
+              "energyResidual": 8.91442686380293e-9
+            }
+          ]
+        },
+        {
+          "t0": 0.21968403186913285,
+          "t1": 0.22014584749325125,
+          "patches": [
+            {
+              "start": 0.04868364754896296,
+              "end": 0.05492514082447103,
+              "family": 0,
+              "centered": null,
+              "fitResidual": 0.0071816172329731585,
+              "cellResidual": 0.013591760880873988,
+              "integralResidual": 0.006497464235014156,
+              "transportResidual": 4.83308122824188e-8,
+              "energyResidual": 1.3863345685893809e-8
+            }
+          ]
+        },
+        {
+          "t0": 0.22014584749325125,
+          "t1": 0.22060766311734092,
+          "patches": [
+            {
+              "start": 0.04868364754896296,
+              "end": 0.05492514082447103,
+              "family": 0,
+              "centered": null,
+              "fitResidual": 0.003570540706922005,
+              "cellResidual": 0.012723832748692826,
+              "integralResidual": 0.006415273908661738,
+              "transportResidual": 5.433154458318899e-8,
+              "energyResidual": 1.559202110902319e-8
+            }
+          ]
+        },
+        {
+          "t0": 0.22060766311734092,
+          "t1": 0.22106947874149582,
+          "patches": [
+            {
+              "start": 0.04868364754896296,
+              "end": 0.05492514082447103,
+              "family": 0,
+              "centered": null,
+              "fitResidual": 0.00464293044655232,
+              "cellResidual": 0.012711991105839846,
+              "integralResidual": 0.006606895619144262,
+              "transportResidual": 6.483672392995497e-8,
+              "energyResidual": 1.8615678097828268e-8
+            }
+          ]
+        },
+        {
+          "t0": 0.22115774160211388,
+          "t1": 0.22161955722609847,
+          "patches": [
+            {
+              "start": 0.04743534889386135,
+              "end": 0.05367684216936942,
+              "family": 0,
+              "centered": null,
+              "fitResidual": 0.007795817519112087,
+              "cellResidual": 0.012953904061405067,
+              "integralResidual": 0.006388540245792477,
+              "transportResidual": 5.1224675509128115e-8,
+              "energyResidual": 1.4696971980862968e-8
+            }
+          ]
+        },
+        {
+          "t0": 0.22161955722609847,
+          "t1": 0.22208137285019475,
+          "patches": [
+            {
+              "start": 0.04743534889386135,
+              "end": 0.05367684216936942,
+              "family": 0,
+              "centered": null,
+              "fitResidual": 0.004266643257312355,
+              "cellResidual": 0.012774901779746573,
+              "integralResidual": 0.006523182577139524,
+              "transportResidual": 6.05473483942822e-8,
+              "energyResidual": 1.7380073348442257e-8
+            }
+          ]
+        },
+        {
+          "t0": 0.22208137285019475,
+          "t1": 0.22233333333333333,
+          "patches": [
+            {
+              "start": 0.044938751583658114,
+              "end": 0.05492514082447103,
+              "family": 0,
+              "centered": null,
+              "fitResidual": 0.005356631241899939,
+              "cellResidual": 0.012547861359998377,
+              "integralResidual": 0.004717702273902721,
+              "transportResidual": 3.154116169091969e-8,
+              "energyResidual": 9.058975481370289e-9
+            }
+          ]
+        },
+        {
+          "t0": 0.22233333333333333,
+          "t1": 0.2226314513350949,
+          "patches": [
+            {
+              "start": 0.044938751583658114,
+              "end": 0.05492514082447103,
+              "family": 0,
+              "centered": null,
+              "fitResidual": 0.005073350190650134,
+              "cellResidual": 0.010900325922509828,
+              "integralResidual": 0.00438881727889286,
+              "transportResidual": 3.439567863425445e-8,
+              "energyResidual": 9.884608726007255e-9
+            }
+          ]
+        },
+        {
+          "t0": 0.2226314513350949,
+          "t1": 0.2230932669591645,
+          "patches": [
+            {
+              "start": 0.04618705023875973,
+              "end": 0.05367684216936942,
+              "family": 0,
+              "centered": null,
+              "fitResidual": 0.00480644992991204,
+              "cellResidual": 0.00936123070923039,
+              "integralResidual": 0.005498566036722867,
+              "transportResidual": 5.5974644033093494e-8,
+              "energyResidual": 1.609661743943111e-8
+            }
+          ]
+        },
+        {
+          "t0": 0.2230932669591645,
+          "t1": 0.22355508258323775,
+          "patches": [
+            {
+              "start": 0.044938751583658114,
+              "end": 0.0524285435142678,
+              "family": 0,
+              "centered": null,
+              "fitResidual": 0.006731896126806191,
+              "cellResidual": 0.011107259171002408,
+              "integralResidual": 0.005414580731279917,
+              "transportResidual": 5.622600931906448e-8,
+              "energyResidual": 1.614564888282353e-8
+            }
+          ]
+        },
+        {
+          "t0": 0.22355508258323775,
+          "t1": 0.22401689820732723,
+          "patches": [
+            {
+              "start": 0.044938751583658114,
+              "end": 0.0524285435142678,
+              "family": 0,
+              "centered": null,
+              "fitResidual": 0.003626407072294189,
+              "cellResidual": 0.011432869845867177,
+              "integralResidual": 0.005710678179123222,
+              "transportResidual": 6.75637560684636e-8,
+              "energyResidual": 1.9413908977327812e-8
+            }
+          ]
+        },
+        {
+          "t0": 0.22401689820732723,
+          "t1": 0.22410516106807593,
+          "patches": [
+            {
+              "start": 0.0436904529285565,
+              "end": 0.05367684216936942,
+              "family": 0,
+              "centered": null,
+              "fitResidual": 0.004378341040500421,
+              "cellResidual": 0.01009672269012175,
+              "integralResidual": 0.0032884234756156306,
+              "transportResidual": 1.5928253565693065e-8,
+              "energyResidual": 4.57826064828275e-9
+            }
+          ]
+        },
+        {
+          "t0": 0.22410516106807593,
+          "t1": 0.22456697669198708,
+          "patches": [
+            {
+              "start": 0.0436904529285565,
+              "end": 0.0524285435142678,
+              "family": 0,
+              "centered": null,
+              "fitResidual": 0.004312623920542096,
+              "cellResidual": 0.009236224931359293,
+              "integralResidual": 0.004919986016549723,
+              "transportResidual": 5.7603846478862964e-8,
+              "energyResidual": 1.6573201086730208e-8
+            }
+          ]
+        },
+        {
+          "t0": 0.22456697669198708,
+          "t1": 0.22502879231625078,
+          "patches": [
+            {
+              "start": 0.0436904529285565,
+              "end": 0.05118024485916619,
+              "family": 0,
+              "centered": null,
+              "fitResidual": 0.006230974292653608,
+              "cellResidual": 0.010491761946673804,
+              "integralResidual": 0.005398922231947585,
+              "transportResidual": 5.7031391194737876e-8,
+              "energyResidual": 1.6383703304273482e-8
+            }
+          ]
+        },
+        {
+          "t0": 0.22502879231625078,
+          "t1": 0.2254906079403126,
+          "patches": [
+            {
+              "start": 0.0436904529285565,
+              "end": 0.05118024485916619,
+              "family": 0,
+              "centered": null,
+              "fitResidual": 0.004205012742108325,
+              "cellResidual": 0.01070802748944551,
+              "integralResidual": 0.005716617125400281,
+              "transportResidual": 6.701165792007892e-8,
+              "energyResidual": 1.9263364627031365e-8
+            }
+          ]
+        },
+        {
+          "t0": 0.2254906079403126,
+          "t1": 0.22557887080105693,
+          "patches": [
+            {
+              "start": 0.04119385561835327,
+              "end": 0.0524285435142678,
+              "family": 0,
+              "centered": null,
+              "fitResidual": 0.0037617634318492955,
+              "cellResidual": 0.013078302558395585,
+              "integralResidual": 0.0024804820769988045,
+              "transportResidual": 2.0017990109783865e-8,
+              "energyResidual": 5.738200330453632e-9
+            }
+          ]
+        },
+        {
+          "t0": 0.22557887080105693,
+          "t1": 0.2260406864249638,
+          "patches": [
+            {
+              "start": 0.042442154273454887,
+              "end": 0.05118024485916619,
+              "family": 0,
+              "centered": null,
+              "fitResidual": 0.003719827167248552,
+              "cellResidual": 0.009009012068989535,
+              "integralResidual": 0.004781537314664098,
+              "transportResidual": 4.6701402938221164e-8,
+              "energyResidual": 1.3449148515397426e-8
+            }
+          ]
+        },
+        {
+          "t0": 0.2260406864249638,
+          "t1": 0.22616666666666668,
+          "patches": [
+            {
+              "start": 0.04119385561835327,
+              "end": 0.05118024485916619,
+              "family": 0,
+              "centered": null,
+              "fitResidual": 0.005616564253947426,
+              "cellResidual": 0.009489803765955065,
+              "integralResidual": 0.004416072310470639,
+              "transportResidual": 1.84332691569352e-8,
+              "energyResidual": 5.2951472653708135e-9
+            }
+          ]
+        },
+        {
+          "t0": 0.22616666666666668,
+          "t1": 0.22662848229074647,
+          "patches": [
+            {
+              "start": 0.042442154273454887,
+              "end": 0.049931946204064576,
+              "family": 0,
+              "centered": null,
+              "fitResidual": 0.00577811899366616,
+              "cellResidual": 0.008938201464540621,
+              "integralResidual": 0.005288596103934178,
+              "transportResidual": 5.278108185477837e-8,
+              "energyResidual": 1.5172700342415722e-8
+            }
+          ]
+        },
+        {
+          "t0": 0.22662848229074647,
+          "t1": 0.22705258053403796,
+          "patches": [
+            {
+              "start": 0.04119385561835327,
+              "end": 0.049931946204064576,
+              "family": 0,
+              "centered": null,
+              "fitResidual": 0.004328359415519241,
+              "cellResidual": 0.008765669014554906,
+              "integralResidual": 0.004862735683375655,
+              "transportResidual": 5.1568719423121806e-8,
+              "energyResidual": 1.4836706903383045e-8
+            }
+          ]
+        },
+        {
+          "t0": 0.22705258053403796,
+          "t1": 0.22751439615810934,
+          "patches": [
+            {
+              "start": 0.04119385561835327,
+              "end": 0.049931946204064576,
+              "family": 0,
+              "centered": null,
+              "fitResidual": 0.003250534813111505,
+              "cellResidual": 0.008415907790503819,
+              "integralResidual": 0.004628234381085797,
+              "transportResidual": 4.5292452237495404e-8,
+              "energyResidual": 1.3012086886500385e-8
+            }
+          ]
+        },
+        {
+          "t0": 0.22751439615810934,
+          "t1": 0.2279762117821472,
+          "patches": [
+            {
+              "start": 0.03994555696325166,
+              "end": 0.049931946204064576,
+              "family": 0,
+              "centered": null,
+              "fitResidual": 0.004538479435360021,
+              "cellResidual": 0.0074931349728142044,
+              "integralResidual": 0.003624267201640542,
+              "transportResidual": 4.4913815654462917e-8,
+              "energyResidual": 1.291477146180213e-8
+            }
+          ]
+        },
+        {
+          "t0": 0.2279762117821472,
+          "t1": 0.22843802740621272,
+          "patches": [
+            {
+              "start": 0.03994555696325166,
+              "end": 0.04868364754896296,
+              "family": 0,
+              "centered": null,
+              "fitResidual": 0.005751813426386639,
+              "cellResidual": 0.008021759112197997,
+              "integralResidual": 0.004397553341784756,
+              "transportResidual": 3.9189620501880686e-8,
+              "energyResidual": 1.1254728896269885e-8
+            }
+          ]
+        },
+        {
+          "t0": 0.22852629026701898,
+          "t1": 0.2289881058911012,
+          "patches": [
+            {
+              "start": 0.03994555696325166,
+              "end": 0.04868364754896296,
+              "family": 0,
+              "centered": null,
+              "fitResidual": 0.004022085276667114,
+              "cellResidual": 0.007767990169964506,
+              "integralResidual": 0.004229300737013278,
+              "transportResidual": 4.3910224454478426e-8,
+              "energyResidual": 1.2620825300294848e-8
+            }
+          ]
+        },
+        {
+          "t0": 0.2289881058911012,
+          "t1": 0.22944992151510143,
+          "patches": [
+            {
+              "start": 0.038697258308150045,
+              "end": 0.04868364754896296,
+              "family": 0,
+              "centered": null,
+              "fitResidual": 0.0035632821500517346,
+              "cellResidual": 0.007255696989155218,
+              "integralResidual": 0.0033227879502886917,
+              "transportResidual": 3.877868289342689e-8,
+              "energyResidual": 1.1158018963666819e-8
+            }
+          ]
+        },
+        {
+          "t0": 0.22944992151510143,
+          "t1": 0.22991173713927474,
+          "patches": [
+            {
+              "start": 0.038697258308150045,
+              "end": 0.04743534889386135,
+              "family": 0,
+              "centered": null,
+              "fitResidual": 0.004986606050806104,
+              "cellResidual": 0.00744008145438284,
+              "integralResidual": 0.0041941765657900285,
+              "transportResidual": 3.8383211238422104e-8,
+              "energyResidual": 1.102768572108425e-8
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -6,8 +6,10 @@ import type { AnalyticWave } from './semianalytic.ts';
 import { analyticPosition } from './semianalytic.ts';
 import type { HybridResult, HybridEvent } from './hybrid.ts';
 import type { Segment } from './fronts.ts';
+import type { RecoveredWavePatch } from './simpleWaveRecovery.ts';
 
-export type RegionKind = 'constant'|'fan'|'numeric';
+export type RegionKind = 'constant'|'fan'|'numeric'|'recovered';
+export interface RecoveryPatch extends RecoveredWavePatch {t0:number;t1:number}
 export interface FanPatch {wave:AnalyticWave;t0:number;t1:number;x0?:number;x1?:number;x0End?:number;x1End?:number}
 export interface NumericPatch {x0:number;x1:number;t0:number;t1:number;component?:number;x0End?:number;x1End?:number}
 /** Solver representation events; deliberately separate from physical trajectories. */
@@ -16,7 +18,7 @@ export interface CalculationMarker {
   event?:HybridEvent;
 }
 export interface RegionGeometry {
-  length:number;end:number;fans:FanPatch[];
+  length:number;end:number;fans:FanPatch[];recovered:RecoveryPatch[];
   /** Огибающая только для приближения; фактическая область — numericPatches. */
   numeric:NumericPatch|null;numericPatches:NumericPatch[];fronts:Segment[];markers:CalculationMarker[];
 }
@@ -25,6 +27,7 @@ export const REGION_NAMES:Record<RegionKind,string>={
   constant:'Постоянное состояние',
   fan:'Непрерывный автомодельный веер',
   numeric:'Характеристики + консервативная сетка',
+  recovered:'Восстановленная простая волна (приближённая)',
 };
 export function calculationRegions(r:HybridResult):RegionGeometry|null{
   const a=r.analytic;
@@ -38,15 +41,18 @@ export function calculationRegions(r:HybridResult):RegionGeometry|null{
   }
   const slabs:import("./interactionWindow.ts").WindowSlab[]=r.dynamicWindows?.length?r.dynamicWindows:(window?[{t0:until,t1:end,window}]:[]);
   const numericPatches:NumericPatch[]=[];
+  const recovered:RecoveryPatch[]=[];
   // Каждый слой точно описывает, какие части вееров оставались внешними.
   for(const s of slabs){
     const t0=Math.max(until,s.t0),t1=Math.min(end,s.t1,recovery??end);
     if(t1<=t0+1e-13)continue;
     const w=s.window;
     const e=s.endWindow??w;
-    if(s.gaps?.length){
+    const exclusions=[...(s.gaps??[]),...(s.recovered??[])].sort((a,b)=>a.start-b.start);
+    for(const p of s.recovered??[])recovered.push({...p,t0,t1});
+    if(exclusions.length){
       let left=w.start,leftEnd=e.start;
-      for(const gap of s.gaps){
+      for(const gap of exclusions){
         if(gap.start>left+1e-13)numericPatches.push({x0:left,x1:gap.start,x0End:leftEnd,x1End:gap.start,t0,t1,component:s.component});
         left=gap.end;leftEnd=gap.end;
       }
@@ -82,7 +88,7 @@ export function calculationRegions(r:HybridResult):RegionGeometry|null{
     markers.push({kind:'transition',t:a.until,x:a.x});
   for(const e of r.log)if((e.type==='restructure'||e.type==='birth')&&e.t<=end+1e-12)
     markers.push({kind:e.type,t:e.t,x:e.x,event:e});
-  return {length:r.xView,end,fans,numeric,numericPatches,fronts:r.segments.filter(s=>s.kind==='shock'),markers};
+  return {length:r.xView,end,fans,recovered,numeric,numericPatches,fronts:r.segments.filter(s=>s.kind==='shock'),markers};
 }
 export function patchBounds(p:{t0:number;t1:number;x0?:number;x1?:number;x0End?:number;x1End?:number},t:number,L:number):[number,number]{
   const u=Math.max(0,Math.min(1,(t-p.t0)/Math.max(1e-300,p.t1-p.t0)));
@@ -96,8 +102,12 @@ export function numericPatchesAt(g:RegionGeometry,t:number):NumericPatch[]{
   });
 }
 export function numericAt(g:RegionGeometry,t:number):NumericPatch|undefined{return numericPatchesAt(g,t)[0];}
+export function recoveredAt(g:RegionGeometry,t:number,x:number):RecoveryPatch|undefined{
+  return g.recovered.find(p=>t>=p.t0-1e-13&&(t<p.t1-1e-13||Math.abs(t-g.end)<1e-13&&Math.abs(p.t1-g.end)<1e-13)&&x>p.start&&x<p.end);
+}
 export function regionAt(g:RegionGeometry,t:number,x:number):RegionKind{
   if(numericPatchesAt(g,t).some(n=>x>=n.x0&&x<=n.x1))return 'numeric';
+  if(recoveredAt(g,t,x))return 'recovered';
   for(const p of g.fans){
     const [a,b]=patchBounds(p,t,g.length);
     if(t<=p.t0||t>p.t1||x<a||x>b)continue;
@@ -120,6 +130,7 @@ export function regionSlice(g:RegionGeometry,t:number):RegionSlice[]{
     if(r>l)edges.push(l,r);
   }
   for(const n of numericPatchesAt(g,t))edges.push(n.x0,n.x1);
+  for(const p of g.recovered)if(t>=p.t0-1e-13&&(t<p.t1-1e-13||Math.abs(t-g.end)<1e-13&&Math.abs(p.t1-g.end)<1e-13))edges.push(p.start,p.end);
   const xs=edges.filter(x=>x>=0&&x<=g.length).sort((a,b)=>a-b);
   const out:RegionSlice[]=[];
   for(let i=1;i<xs.length;i++){

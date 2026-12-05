@@ -12,8 +12,8 @@ import { type HybridFrame, type HybridResult, hybridStateAt } from '../core/hybr
 import { profileAt, solveImpact } from '../core/impact.ts';
 import { type Material, normalize } from '../core/material.ts';
 import { type Vec3, traction } from '../core/material1d.ts';
-import { calculationRegions, regionAt, numericPatchesAt, regionSlice, frontPositions, REGION_NAMES, type RegionGeometry, type RegionKind, type CalculationMarker } from '../core/calculationRegions.ts';
-import { MATERIAL_1, MATERIAL_2, RESEARCH_DEMO, TOPOLOGY_DEMO } from '../core/presets.ts';
+import { calculationRegions, regionAt, numericPatchesAt, recoveredAt, regionSlice, frontPositions, REGION_NAMES, type RegionGeometry, type RegionKind, type CalculationMarker } from '../core/calculationRegions.ts';
+import { MATERIAL_1, MATERIAL_2, RESEARCH_DEMO, TOPOLOGY_DEMO, FAN_RECOVERY_DEMO } from '../core/presets.ts';
 import { fmt, lineChart } from './charts.ts';
 import { type PlotSeries, type SharedX, createProfilePlot } from './profilePlot.ts';
 
@@ -53,6 +53,7 @@ const MATERIALS: Record<string, { material: Material; F0: Vec3 }> = {
 const PULSE_PRESETS: Record<string, Pulse[]> = {
   [RESEARCH_DEMO.pulseName]: RESEARCH_DEMO.pulses,
   [TOPOLOGY_DEMO.pulseName]: TOPOLOGY_DEMO.pulses,
+  [FAN_RECOVERY_DEMO.pulseName]: FAN_RECOVERY_DEMO.pulses,
   'Три одинаковых удара': [
     { start: 0, duration: 0.08, d: 0.002 },
     { start: 0.25, duration: 0.08, d: 0.002 },
@@ -135,6 +136,7 @@ const st = {
   /** Гибрид: ячеек на L. */
   hybCells: 400,
   interactionMode: 'characteristic' as 'characteristic'|'dynamic'|'fixed',
+  fanRecovery:false,
   hyb: null as HybridResult | null,
   showFronts: true,
   /** Рисовать и слабые фронты (отражения при встречах), с яркостью по логарифму скачка. */
@@ -186,7 +188,7 @@ function row(parent: HTMLElement, label: string, input: HTMLElement, id?: string
 let pulsesBox: HTMLElement;
 let matInputs: Record<string, HTMLInputElement> = {};
 let preInputs: HTMLInputElement[] = [];
-let pendingDemoView = false;
+let pendingDemoView:number|null = null;
 
 function buildControls() {
   const c = $('s-controls');
@@ -239,7 +241,7 @@ function buildControls() {
   pre.addEventListener('change', () => {
     if (!pre.value) return;
     st.pulses = PULSE_PRESETS[pre.value].map((p) => ({ ...p }));
-    const demo=[RESEARCH_DEMO,TOPOLOGY_DEMO].find(d=>pre.value===d.pulseName);
+    const demo=[RESEARCH_DEMO,TOPOLOGY_DEMO,FAN_RECOVERY_DEMO].find(d=>pre.value===d.pulseName);
     if (demo) {
       applyMaterial(demo.materialName);
       st.tBase=demo.tEnd;
@@ -248,8 +250,9 @@ function buildControls() {
       st.method='semianalytic';
       st.interactionMode='characteristic';
       windowSel.value=st.interactionMode;
+      st.fanRecovery=demo===FAN_RECOVERY_DEMO;recoveryCb.checked=st.fanRecovery;
       st.untilQuiet=false;
-      st.field='s';
+      st.field=demo===FAN_RECOVERY_DEMO?'p':'s';
       st.playing=false;
       st.showFronts=st.weakFronts=true;
       msel.value=st.method;
@@ -260,7 +263,7 @@ function buildControls() {
       fcb.checked=wcb.checked=true;
       updateMethodControls();
       syncPlay();
-      pendingDemoView=true;
+      pendingDemoView=demo.viewDepth;
     }
     pre.value = '';
     renderPulses();
@@ -313,8 +316,12 @@ function buildControls() {
   windowSel.add(new Option('растущая причинная область','dynamic'));
   windowSel.add(new Option('фиксированный прямоугольник (сравнение)','fixed'));
   windowSel.value=st.interactionMode;
-  windowSel.addEventListener('change',()=>{st.interactionMode=windowSel.value as typeof st.interactionMode;schedule();});
+  windowSel.addEventListener('change',()=>{st.interactionMode=windowSel.value as typeof st.interactionMode;updateMethodControls();schedule();});
   row(fsN,'Область',windowSel,'s-interaction-mode');
+  const recoveryLabel=document.createElement('label');recoveryLabel.className='check';
+  const recoveryCb=document.createElement('input');recoveryCb.type='checkbox';recoveryCb.id='s-fan-recovery';recoveryCb.checked=st.fanRecovery;
+  recoveryCb.addEventListener('change',()=>{st.fanRecovery=recoveryCb.checked;schedule();});
+  recoveryLabel.append(recoveryCb,'восстанавливать простые волны (эксп.)');fsN.appendChild(recoveryLabel);
   const ql = document.createElement('label');
   ql.className = 'check';
   const qcb = document.createElement('input');
@@ -342,6 +349,7 @@ function buildControls() {
     const char = st.method === 'characteristics' || st.method === 'semianalytic';
     qcb.disabled = char;
     windowSel.disabled=st.method!=='semianalytic';
+    recoveryCb.disabled=st.method!=='semianalytic'||st.interactionMode!=='characteristic';
     qcb.checked = !char && st.untilQuiet;
     tEndInput.disabled = !char && st.untilQuiet;
     characteristicHint.hidden = !char;
@@ -559,7 +567,7 @@ async function compute() {
   st.error = '';
   st.report = null;
   const id = ++reqId;
-  const demoView=pendingDemoView;pendingDemoView=false;
+  const demoView=pendingDemoView;pendingDemoView=null;
   if (!st.computing) busySince = performance.now();
   st.computing = 0.001;
   renderStatus();
@@ -592,8 +600,8 @@ async function compute() {
     profShared.win = null;
     st.xtPick = null;
     st.t = hyb?.failure ? st.tEnd : Math.min(st.t, st.tEnd);
-    if(demoView){
-      const x1=Math.min(st.xView,RESEARCH_DEMO.viewDepth);
+    if(demoView!==null){
+      const x1=Math.min(st.xView,demoView);
       st.xtWin={x0:0,x1,t0:0,t1:st.tEnd};
       profShared.win=[0,x1];
       st.t=st.tEnd;st.playing=false;
@@ -680,7 +688,7 @@ const HYB_MAX_CELLS = 2400;
 
 function hybridProblem(prob: SeriesProblem) {
   const char = st.method === 'characteristics' || st.method === 'semianalytic';
-  return { semianalytic: st.method === 'semianalytic', interactionMode:st.interactionMode, material: prob.material, F0: prob.F0, pulses: prob.pulses, tEnd: prob.tEnd, frames: HYB_FRAMES, cellsPerL: st.hybCells, maxCells: HYB_MAX_CELLS,
+  return { semianalytic: st.method === 'semianalytic', interactionMode:st.interactionMode, fanRecovery:st.fanRecovery, material: prob.material, F0: prob.F0, pulses: prob.pulses, tEnd: prob.tEnd, frames: HYB_FRAMES, cellsPerL: st.hybCells, maxCells: HYB_MAX_CELLS,
     untilQuiet: char ? false : st.untilQuiet, fanStep: st.fanStep,
     smoothMethod: char ? 'characteristics' as const : 'fv' as const,
     length: char ? Math.max(1, 1.25 * prob.tEnd) : 1 };
@@ -1031,6 +1039,8 @@ function renderStatus() {
       if(mc)add('info',`Подвижные границы: сегментов характеристик ${mc.segments}, безопасных неподвижных срезов ${mc.stationary}; невязка x′=λ ${mc.maxResidual.toExponential(2)}, геометрического баланса ${mc.maxGCLResidual.toExponential(2)}.`);
       const tc=hy.topologyChecks;
       if(tc)add('info',`Динамическое разбиение: разделений ${tc.splits}, объединений ${tc.merges}, максимум вычисляемых блоков ${tc.maxComponents}; пропущено постоянных ячеек×шагов ${tc.skippedCellUpdates}, невязка обмена ${tc.maxConservationResidual.toExponential(2)}.`);
+      const rc=hy.recoveryChecks;
+      if(rc)add('info',`Восстановление простых волн (эксп.): кандидатов ${rc.candidates}, принято участков×шагов ${rc.accepted}, из них кандидатов на центрированный веер ${rc.centered}; аналитических обновлений ячеек ${rc.recoveredCellUpdates}. Макс. относительная погрешность кривой ${(100*rc.maxFitResidual).toFixed(3)}%, средних ${(100*rc.maxCellResidual).toFixed(3)}%, интеграла ${(100*rc.maxIntegralResidual).toFixed(3)}%; невязка переноса ${rc.maxTransportResidual.toExponential(2)}, энергии ${rc.maxEnergyResidual.toExponential(2)}. Восстановление приближённое, исходные интегралы сохранены.`);
       if(wc?.recovery)add('info',`Восстановлена постоянная аналитическая область при t = ${fmt(wc.recovery.time,6)}; невязка следов ${wc.recovery.traceMismatch.toExponential(2)}, изменение энергии ${wc.recovery.energyChange.toExponential(2)}.`);
       const births=hy.birthChecks;
       if(births && births.scans){
@@ -1934,6 +1944,8 @@ function drawCalculationRegions(){
       ctx.fillStyle=css('--text');ctx.font='600 11px system-ui';ctx.fillText('Численная область',T(n.t0)+6,X(n.x1)+15);
     }
   }
+  ctx.fillStyle=regionColor('recovered');
+  for(const p of g.recovered)ctx.fillRect(T(p.t0),X(p.end),T(p.t1)-T(p.t0),X(p.start)-X(p.end));
   // Show actual topology events using a small tick on time axis.
   for(const e of st.hyb?.topologyChecks?.events??[]){
     ctx.strokeStyle=e.kind==='split'?regionColor('fan'):regionColor('numeric');
@@ -1985,7 +1997,18 @@ function drawCalculationRegions(){
         ...(e?.waves??[]).filter(q=>q.tracked||q.kind==='simple').map(q=>`${FAM_NAME[q.fam]}: ${q.kind==='shock'?'ударная':'простая'}, ампл. ${q.strength.toExponential(2)}`),
         ...(e?.verificationFanStep!==undefined?[`Уточнённый шаг кривой: ${e.verificationFanStep.toExponential(2)}`]:[])
       ].join('\n');
-    }else pick.textContent=`t = ${fmt(p.t,4)}, x = ${fmt(p.x,4)} · ${near?'Физический разрыв — условия Ранкина–Гюгонио':REGION_NAMES[regionAt(g,p.t,p.x)]}`;
+    }else{
+      const q=recoveredAt(g,p.t,p.x);
+      if(q&&!near){
+        const f=q.profile.family;
+        pick.textContent=[
+          `Восстановленная простая волна: ${f===0||f===3?'квазипродольная':'квазипоперечная'}, ${f<2?'←':'→'}`,
+          `t = ${fmt(p.t,4)}, x = ${fmt(p.x,4)}`,
+          q.profile.centered?'Центрированность согласуется с численным допуском':'Обобщённая простая волна (без общей вершины)',
+          `Погрешность средних ${(100*q.cellResidual).toFixed(3)}%, интеграла ${(100*q.integralResidual).toFixed(3)}%`
+        ].join('\n');
+      }else pick.textContent=`t = ${fmt(p.t,4)}, x = ${fmt(p.x,4)} · ${near?'Физический разрыв — условия Ранкина–Гюгонио':REGION_NAMES[regionAt(g,p.t,p.x)]}`;
+    }
   }
   // Горизонтальное сечение: тот же момент времени, координата x слева направо.
   const slice=regionSlice(g,Math.max(0,Math.min(g.end,st.t)));
@@ -2008,7 +2031,7 @@ function drawCalculationRegions(){
   }
   const total=(k:RegionKind)=>slice.filter(r=>r.kind===k).reduce((sum,r)=>sum+r.x1-r.x0,0);
   const pct=(k:RegionKind)=>(100*total(k)/g.length).toFixed(1)+'%';
-  $('s-region-summary').textContent=`Доли всего расчётного отрезка: постоянные зоны — ${pct('constant')}; автомодельные веера — ${pct('fan')}; численная область — ${pct('numeric')}. `+
+  $('s-region-summary').textContent=`Доли всего расчётного отрезка: постоянные зоны — ${pct('constant')}; автомодельные веера — ${pct('fan')}; восстановленные волны — ${pct('recovered')}; численная область — ${pct('numeric')}. `+
     (numericPatchesAt(g,st.t).length?'Характеристический расчёт: '+numericPatchesAt(g,st.t).map(n=>'['+fmt(n.x0,5)+', '+fmt(n.x1,5)+']').join('; ')+'.':'Численная область сейчас не используется.');
 }
 function setupRegionPick(){

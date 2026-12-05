@@ -8,6 +8,7 @@ import { energy1d } from './material1d.ts';
 import { analyticNodes, analyticPosition, analyticWavesAt, type AnalyticPlan,
   type AnalyticWave, type SpatialNode, type WaveState } from './semianalytic.ts';
 import type { Pulse } from './fv1d.ts';
+import type { RecoveredWavePatch } from './simpleWaveRecovery.ts';
 
 export interface InteractionWindow {
   start: number;
@@ -179,6 +180,8 @@ export interface WindowSlab {
   endWindow?:InteractionWindow;
   /** Stationary analytic gaps inside the numerical envelope. */
   gaps?:{start:number;end:number;state:WaveState}[];
+  /** Accepted continuous simple-wave reconstruction on interior guarded cells. */
+  recovered?:RecoveredWavePatch[];
 }
 /** Вложенные окна: на каждом слое охватывается причинный конус до его конца,
  *  а не до конечного горизонта. Включение целого пересекающего срез пакета

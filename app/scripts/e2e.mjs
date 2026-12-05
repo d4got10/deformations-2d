@@ -232,6 +232,15 @@ try {
     });
     if(!(await page.locator('#s-region-summary').innerText()).includes('; ['))fail('нет нескольких вычислительных областей на сечении');
     await page.locator('#s-regions-panel').screenshot({path:`${outDir}/dynamic-topology-${scheme}.png`});
+    await page.selectOption('#s-pulse-preset','Демонстрация метода: восстановление простой волны');
+    await page.waitForFunction(()=>window.__series?.hyb?.recoveryChecks?.accepted>0&&window.__series.computing===0&&Math.abs(window.__series.tEnd-.24)<1e-12,null,{timeout:60000});
+    if(!(await page.locator('#s-fan-recovery').isChecked()))fail('демонстрация не включила восстановление');
+    const recovered=await page.evaluate(()=>({r:window.__series.hyb.recoveryChecks,patch:window.__series.hyb.dynamicWindows.at(-1).recovered?.[0],failure:window.__series.hyb.failure}));
+    if(recovered.failure||!recovered.patch||recovered.r.recoveredCellUpdates<100)fail('не восстановлена непрерывная волна');
+    if(!(await page.locator('#s-region-summary').innerText()).includes('восстановленные волны — 1.1%'))fail('на отдельной карте нет восстановленного участка');
+    await page.locator('#s-regions-panel').screenshot({path:`${outDir}/simple-recovery-${scheme}.png`});
+    await page.uncheck('#s-fan-recovery');
+    await page.waitForFunction(()=>!window.__series.hyb?.recoveryChecks&&window.__series.computing===0,null,{timeout:60000});
     // Мобильная ширина: нет горизонтальной прокрутки страницы.
     await page.setViewportSize({ width: 390, height: 900 });
     await page.waitForTimeout(200);
