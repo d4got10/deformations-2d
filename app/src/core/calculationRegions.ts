@@ -8,8 +8,8 @@ import type { HybridResult } from './hybrid.ts';
 import type { Segment } from './fronts.ts';
 
 export type RegionKind = 'constant'|'fan'|'numeric';
-export interface FanPatch {wave:AnalyticWave;t0:number;t1:number;x0?:number;x1?:number}
-export interface NumericPatch {x0:number;x1:number;t0:number;t1:number;component?:number}
+export interface FanPatch {wave:AnalyticWave;t0:number;t1:number;x0?:number;x1?:number;x0End?:number;x1End?:number}
+export interface NumericPatch {x0:number;x1:number;t0:number;t1:number;component?:number;x0End?:number;x1End?:number}
 export interface RegionGeometry {
   length:number;end:number;fans:FanPatch[];
   /** Огибающая только для приближения; фактическая область — numericPatches. */
@@ -31,19 +31,27 @@ export function calculationRegions(r:HybridResult):RegionGeometry|null{
     const t0=wave.born,t1=Math.min(wave.end??until,until);
     if(t1>t0)fans.push({wave,t0,t1});
   }
-  const slabs=r.dynamicWindows?.length?r.dynamicWindows:(window?[{t0:until,t1:end,window}]:[]);
+  const slabs:import("./interactionWindow.ts").WindowSlab[]=r.dynamicWindows?.length?r.dynamicWindows:(window?[{t0:until,t1:end,window}]:[]);
   const numericPatches:NumericPatch[]=[];
   // Каждый слой точно описывает, какие части вееров оставались внешними.
   for(const s of slabs){
     const t0=Math.max(until,s.t0),t1=Math.min(end,s.t1,recovery??end);
     if(t1<=t0+1e-13)continue;
     const w=s.window;
-    numericPatches.push({x0:w.start,x1:w.end,t0,t1,component:s.component});
+    const e=s.endWindow??w;
+    if(s.gaps?.length){
+      let left=w.start,leftEnd=e.start;
+      for(const gap of s.gaps){
+        if(gap.start>left+1e-13)numericPatches.push({x0:left,x1:gap.start,x0End:leftEnd,x1End:gap.start,t0,t1,component:s.component});
+        left=gap.end;leftEnd=gap.end;
+      }
+      if(w.end>left+1e-13)numericPatches.push({x0:left,x1:w.end,x0End:leftEnd,x1End:e.end,t0,t1,component:s.component});
+    }else numericPatches.push({x0:w.start,x1:w.end,x0End:s.endWindow?.start,x1End:s.endWindow?.end,t0,t1,component:s.component});
     const i=s.component??0,components=r.componentWindows;
     const a=components&&i>0?(components[i-1].window.end+components[i].window.start)/2:0;
     const b=components&&i+1<components.length?(components[i].window.end+components[i+1].window.start)/2:r.xView;
-    for(const wave of w.leftWaves)if(wave.kind==='fan')fans.push({wave,t0,t1,x0:a,x1:w.start});
-    for(const wave of w.rightWaves)if(wave.kind==='fan')fans.push({wave,t0,t1,x0:w.end,x1:b});
+    for(const wave of w.leftWaves)if(wave.kind==='fan')fans.push({wave,t0,t1,x0:a,x1:w.start,x1End:s.endWindow?.start});
+    for(const wave of w.rightWaves)if(wave.kind==='fan')fans.push({wave,t0,t1,x0:w.end,x1:b,x0End:s.endWindow?.end});
   }
   if(r.componentWindows){
     r.componentWindows.forEach((c,i)=>{
@@ -62,18 +70,27 @@ export function calculationRegions(r:HybridResult):RegionGeometry|null{
   if(!slabs.length && end>until+1e-13&&a.reason!=='horizon')
     numericPatches.push({x0:0,x1:r.xView,t0:until,t1:end});
   const numeric=numericPatches.length?{
-    x0:Math.min(...numericPatches.map(n=>n.x0)),x1:Math.max(...numericPatches.map(n=>n.x1)),
+    x0:Math.min(...numericPatches.flatMap(n=>[n.x0,n.x0End??n.x0])),x1:Math.max(...numericPatches.flatMap(n=>[n.x1,n.x1End??n.x1])),
     t0:Math.min(...numericPatches.map(n=>n.t0)),t1:Math.max(...numericPatches.map(n=>n.t1))}:null;
   return {length:r.xView,end,fans,numeric,numericPatches,fronts:r.segments.filter(s=>s.kind==='shock')};
 }
+export function patchBounds(p:{t0:number;t1:number;x0?:number;x1?:number;x0End?:number;x1End?:number},t:number,L:number):[number,number]{
+  const u=Math.max(0,Math.min(1,(t-p.t0)/Math.max(1e-300,p.t1-p.t0)));
+  const a=p.x0??0,b=p.x1??L;
+  return [a+u*((p.x0End??a)-a),b+u*((p.x1End??b)-b)];
+}
 export function numericPatchesAt(g:RegionGeometry,t:number):NumericPatch[]{
-  return g.numericPatches.filter(n=>t>n.t0&&t<=n.t1);
+  const moving=g.numericPatches.some(n=>n.x0End!==undefined||n.x1End!==undefined);
+  return g.numericPatches.filter(n=>moving?(t>(g.numeric?.t0??0)&&t>=n.t0-1e-13&&(t<n.t1-1e-13||Math.abs(t-g.end)<1e-13&&Math.abs(n.t1-g.end)<1e-13)):(t>n.t0&&t<=n.t1)).map(n=>{
+    const [x0,x1]=patchBounds(n,t,g.length);return {...n,x0,x1};
+  });
 }
 export function numericAt(g:RegionGeometry,t:number):NumericPatch|undefined{return numericPatchesAt(g,t)[0];}
 export function regionAt(g:RegionGeometry,t:number,x:number):RegionKind{
   if(numericPatchesAt(g,t).some(n=>x>=n.x0&&x<=n.x1))return 'numeric';
   for(const p of g.fans){
-    if(t<=p.t0||t>p.t1||x<(p.x0??0)||x>(p.x1??g.length))continue;
+    const [a,b]=patchBounds(p,t,g.length);
+    if(t<=p.t0||t>p.t1||x<a||x>b)continue;
     if(x>analyticPosition(p.wave,p.wave.lo,t)&&x<analyticPosition(p.wave,p.wave.hi,t))return 'fan';
   }
   return 'constant';
@@ -87,8 +104,9 @@ export function frontPositions(g:RegionGeometry,t:number):number[]{
 export function regionSlice(g:RegionGeometry,t:number):RegionSlice[]{
   const edges=[0,g.length,...frontPositions(g,t)];
   for(const p of g.fans)if(t>p.t0&&t<=p.t1){
-    const l=Math.max(p.x0??0,analyticPosition(p.wave,p.wave.lo,t));
-    const r=Math.min(p.x1??g.length,analyticPosition(p.wave,p.wave.hi,t));
+    const [a,b]=patchBounds(p,t,g.length);
+    const l=Math.max(a,analyticPosition(p.wave,p.wave.lo,t));
+    const r=Math.min(b,analyticPosition(p.wave,p.wave.hi,t));
     if(r>l)edges.push(l,r);
   }
   for(const n of numericPatchesAt(g,t))edges.push(n.x0,n.x1);

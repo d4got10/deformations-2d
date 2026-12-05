@@ -6,14 +6,14 @@
 import { type FrontsFrame, type FrontsResult, type Segment, stateAt } from '../core/fronts.ts';
 import { type Pulse, type SeriesFrame, type SeriesProblem, type SeriesResult, boundaryMotion, cell } from '../core/fv1d.ts';
 import { caseReport, serializeCase, type CaseInput } from '../core/caseReport.ts';
-import { exteriorNodes, windowAt } from '../core/interactionWindow.ts';
+import { exteriorNodes, windowAt, slabAt } from '../core/interactionWindow.ts';
 import { analyticNodes, analyticWavesAt, analyticPosition } from '../core/semianalytic.ts';
 import { type HybridFrame, type HybridResult, type HybridEvent, hybridStateAt } from '../core/hybrid.ts';
 import { profileAt, solveImpact } from '../core/impact.ts';
 import { type Material, normalize } from '../core/material.ts';
 import { type Vec3, traction } from '../core/material1d.ts';
 import { calculationRegions, regionAt, numericPatchesAt, regionSlice, frontPositions, REGION_NAMES, type RegionGeometry, type RegionKind } from '../core/calculationRegions.ts';
-import { MATERIAL_1, MATERIAL_2, RESEARCH_DEMO } from '../core/presets.ts';
+import { MATERIAL_1, MATERIAL_2, RESEARCH_DEMO, TOPOLOGY_DEMO } from '../core/presets.ts';
 import { fmt, lineChart } from './charts.ts';
 import { type PlotSeries, type SharedX, createProfilePlot } from './profilePlot.ts';
 
@@ -52,6 +52,7 @@ const MATERIALS: Record<string, { material: Material; F0: Vec3 }> = {
 
 const PULSE_PRESETS: Record<string, Pulse[]> = {
   [RESEARCH_DEMO.pulseName]: RESEARCH_DEMO.pulses,
+  [TOPOLOGY_DEMO.pulseName]: TOPOLOGY_DEMO.pulses,
   'Три одинаковых удара': [
     { start: 0, duration: 0.08, d: 0.002 },
     { start: 0.25, duration: 0.08, d: 0.002 },
@@ -133,7 +134,7 @@ const st = {
   method: 'semianalytic' as 'semianalytic' | 'characteristics' | 'fronts' | 'hybrid' | 'fv',
   /** Гибрид: ячеек на L. */
   hybCells: 400,
-  interactionMode: 'dynamic' as 'dynamic'|'fixed',
+  interactionMode: 'characteristic' as 'characteristic'|'dynamic'|'fixed',
   hyb: null as HybridResult | null,
   showFronts: true,
   /** Рисовать и слабые фронты (отражения при встречах), с яркостью по логарифму скачка. */
@@ -238,13 +239,14 @@ function buildControls() {
   pre.addEventListener('change', () => {
     if (!pre.value) return;
     st.pulses = PULSE_PRESETS[pre.value].map((p) => ({ ...p }));
-    if (pre.value === RESEARCH_DEMO.pulseName) {
-      applyMaterial(RESEARCH_DEMO.materialName);
-      st.tBase=RESEARCH_DEMO.tEnd;
-      st.hybCells=RESEARCH_DEMO.cellsPerL;
-      st.fanStep=RESEARCH_DEMO.fanStep;
+    const demo=[RESEARCH_DEMO,TOPOLOGY_DEMO].find(d=>pre.value===d.pulseName);
+    if (demo) {
+      applyMaterial(demo.materialName);
+      st.tBase=demo.tEnd;
+      st.hybCells=demo.cellsPerL;
+      st.fanStep=demo.fanStep;
       st.method='semianalytic';
-      st.interactionMode='dynamic';
+      st.interactionMode='characteristic';
       windowSel.value=st.interactionMode;
       st.untilQuiet=false;
       st.field='s';
@@ -307,6 +309,7 @@ function buildControls() {
   });
   row(fsN, 'Метод', msel, 's-method');
   const windowSel=document.createElement('select');
+  windowSel.add(new Option('подвижные характеристики + разбиение (эксп.)','characteristic'));
   windowSel.add(new Option('растущая причинная область','dynamic'));
   windowSel.add(new Option('фиксированный прямоугольник (сравнение)','fixed'));
   windowSel.value=st.interactionMode;
@@ -786,6 +789,8 @@ function hybInterp(t: number) {
   const tau1 = f1.t - tt;
   const { speeds, scale } = hybInfo();
   const window=st.hyb!.componentWindows?undefined:windowAt(st.hyb!.dynamicWindows,st.hyb!.interactionWindow,tt);
+  const activeSlab=!st.hyb!.componentWindows?slabAt(st.hyb!.dynamicWindows,tt):undefined;
+  const ordinaryGaps=activeSlab&&tt<=activeSlab.t1+1e-13?activeSlab.gaps:undefined;
   const outer=window&&tt>=window.t0?exteriorNodes(window,[st.F0[0],st.F0[2],0,0],tt,st.hyb!.xView):undefined;
   const outerFrame=(nodes:NonNullable<typeof outer>['left']):HybridFrame=>({
     t:tt,ub:0,ub3:0,xs:Float64Array.from(nodes.map(n=>n.x)),
@@ -806,6 +811,8 @@ function hybInterp(t: number) {
     f1,
     w,
     at(x: number, out: Float64Array) {
+      const gap=ordinaryGaps?.find(g=>x>=g.start&&x<=g.end);
+      if(gap){out.set([gap.state[0]-st.F0[0],gap.state[1]-st.F0[2],gap.state[2],gap.state[3]]);return;}
       const owner=owners?.find(o=>x>=o.a&&x<=o.b);
       if(owner?.free)return sampleW(owner.free,x,out,0);
       if(owner?.left&&owner.w&&x<=owner.w.start)return sampleW(owner.left,x,out,0);
@@ -1020,6 +1027,10 @@ function renderStatus() {
       const wc=hy.windowChecks;
       if(wc&&hy.dynamicWindows?.length)add('info',
         `Растущая область: ${hy.dynamicWindows.length} временных слоёв, расширений ${wc.expansions}, подхвачено физических разрывов ${wc.capturedFronts}. Ширина от ${fmt(wc.minWidth,5)} до ${fmt(wc.maxWidth,5)}; максимум ячеек ${wc.peakCells}, ячеек×шагов ${wc.cellUpdates}. Макс. невязка переноса ${wc.maxRemapResidual.toExponential(2)}.`);
+      const mc=hy.movingChecks;
+      if(mc)add('info',`Подвижные границы: сегментов характеристик ${mc.segments}, безопасных неподвижных срезов ${mc.stationary}; невязка x′=λ ${mc.maxResidual.toExponential(2)}, геометрического баланса ${mc.maxGCLResidual.toExponential(2)}.`);
+      const tc=hy.topologyChecks;
+      if(tc)add('info',`Динамическое разбиение: разделений ${tc.splits}, объединений ${tc.merges}, максимум вычисляемых блоков ${tc.maxComponents}; пропущено постоянных ячеек×шагов ${tc.skippedCellUpdates}, невязка обмена ${tc.maxConservationResidual.toExponential(2)}.`);
       if(wc?.recovery)add('info',`Восстановлена постоянная аналитическая область при t = ${fmt(wc.recovery.time,6)}; невязка следов ${wc.recovery.traceMismatch.toExponential(2)}, изменение энергии ${wc.recovery.energyChange.toExponential(2)}.`);
       const births=hy.birthChecks;
       if(births && births.scans){
@@ -1906,7 +1917,12 @@ function regionColor(kind:RegionKind){return css('--region-'+kind);}
 function drawWindowContours(ctx:CanvasRenderingContext2D,g:RegionGeometry,T:(t:number)=>number,X:(x:number)=>number){
   for(const side of ['x0','x1'] as const){
     ctx.beginPath();
-    for(const id of new Set(g.numericPatches.map(n=>n.component))){
+    const end=side==='x0'?'x0End':'x1End';
+    if(g.numericPatches.some(n=>n.x0End!==undefined||n.x1End!==undefined)){
+      for(const n of g.numericPatches){
+        ctx.moveTo(T(n.t0),X(n[side]));ctx.lineTo(T(n.t1),X(n[end]??n[side]));
+      }
+    }else for(const id of new Set(g.numericPatches.map(n=>n.component))){
       g.numericPatches.filter(n=>n.component===id).forEach((n,i)=>{
         if(!i)ctx.moveTo(T(n.t0),X(n[side]));
         else ctx.lineTo(T(n.t0),X(n[side]));
@@ -1940,7 +1956,9 @@ function drawCalculationRegions(){
     ctx.save();
     if(p.x0!==undefined||p.x1!==undefined){
       const l=p.x0??0,r=p.x1??g.length;
-      ctx.beginPath();ctx.rect(m.l,X(r),pw,X(l)-X(r));ctx.clip();
+      ctx.beginPath();
+      ctx.moveTo(T(p.t0),X(l));ctx.lineTo(T(p.t1),X(p.x0End??l));
+      ctx.lineTo(T(p.t1),X(p.x1End??r));ctx.lineTo(T(p.t0),X(r));ctx.closePath();ctx.clip();
     }
     ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();
     ctx.fillStyle=regionColor('fan');ctx.fill();
@@ -1948,12 +1966,21 @@ function drawCalculationRegions(){
   }
   if(g.numeric){
     ctx.fillStyle=regionColor('numeric');
-    for(const n of g.numericPatches)ctx.fillRect(T(n.t0),X(n.x1),T(n.t1)-T(n.t0)+.5,X(n.x0)-X(n.x1));
+    for(const n of g.numericPatches){
+      const t0=T(n.t0),t1=T(n.t1);
+      ctx.beginPath();ctx.moveTo(t0,X(n.x0));ctx.lineTo(t1,X(n.x0End??n.x0));
+      ctx.lineTo(t1,X(n.x1End??n.x1));ctx.lineTo(t0,X(n.x1));ctx.closePath();ctx.fill();
+    }
     ctx.strokeStyle=css('--text');ctx.lineWidth=1.3;ctx.setLineDash([4,3]);drawWindowContours(ctx,g,T,X);ctx.setLineDash([]);
     const n=g.numericPatches.at(-1)!;
     if(T(n.t1)-T(n.t0)>90&&X(n.x0)-X(n.x1)>28){
       ctx.fillStyle=css('--text');ctx.font='600 11px system-ui';ctx.fillText('Численная область',T(n.t0)+6,X(n.x1)+15);
     }
+  }
+  // Show actual topology events using a small tick on time axis.
+  for(const e of st.hyb?.topologyChecks?.events??[]){
+    ctx.strokeStyle=e.kind==='split'?regionColor('fan'):regionColor('numeric');
+    ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(T(e.t),h-m.b-5);ctx.lineTo(T(e.t),h-m.b);ctx.stroke();
   }
   // Только действительные отслеживаемые разрывы; края вееров и окна не фронты.
   ctx.strokeStyle=css('--region-shock');ctx.lineWidth=1.8;

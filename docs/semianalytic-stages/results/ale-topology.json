@@ -1,0 +1,501 @@
+{
+  "description": "Stage 9 ALE cuts, stage 10 sparse constant-gap topology; cell updates are not wall clock timings.",
+  "results": [
+    {
+      "name": "staircase_ui",
+      "problem": {
+        "material": {
+          "lambda": 0.3380281690140845,
+          "mu": 0.33098591549295775,
+          "nu": 0.147887323943662,
+          "alpha": 0.08450704225352113,
+          "beta": -0.02112676056338028
+        },
+        "F0": [
+          0,
+          0,
+          0
+        ],
+        "pulses": [
+          {
+            "start": 0,
+            "duration": 0.08,
+            "d": 0.002,
+            "h": 0.002
+          }
+        ],
+        "tEnd": 0.19,
+        "length": 1,
+        "frames": 601,
+        "cellsPerL": 400,
+        "fanStep": 0.00025,
+        "semianalytic": true,
+        "interactionMode": "dynamic"
+      },
+      "tEnd": 0.19,
+      "N": 22,
+      "steps": 40,
+      "failure": null,
+      "untracked": 0,
+      "fronts": 3,
+      "work": 5.560742699852345e-7,
+      "energyGain": 5.539401171041944e-7,
+      "shockDissipation": 1.1409263835929797e-9,
+      "relativeEnergyResidual": 0.0017861400015388277,
+      "kinematicError": 5.185929381724356e-9,
+      "shearKinematicError": 1.1843493153725201e-8,
+      "windowChecks": {
+        "expansions": 3,
+        "capturedFronts": 0,
+        "cellUpdates": 640,
+        "peakCells": 22,
+        "minWidth": 0.024808265696592363,
+        "maxWidth": 0.054233062786369385,
+        "maxRemapResidual": 2.5184100050252478e-20
+      },
+      "finalWindow": {
+        "start": 0.07531445264803327,
+        "end": 0.12954751543440265
+      }
+    },
+    {
+      "name": "ale_ui",
+      "problem": {
+        "material": {
+          "lambda": 0.3380281690140845,
+          "mu": 0.33098591549295775,
+          "nu": 0.147887323943662,
+          "alpha": 0.08450704225352113,
+          "beta": -0.02112676056338028
+        },
+        "F0": [
+          0,
+          0,
+          0
+        ],
+        "pulses": [
+          {
+            "start": 0,
+            "duration": 0.08,
+            "d": 0.002,
+            "h": 0.002
+          }
+        ],
+        "tEnd": 0.19,
+        "length": 1,
+        "frames": 601,
+        "cellsPerL": 400,
+        "fanStep": 0.00025,
+        "semianalytic": true,
+        "interactionMode": "characteristic"
+      },
+      "tEnd": 0.19,
+      "N": 20,
+      "steps": 40,
+      "failure": null,
+      "untracked": 0,
+      "fronts": 3,
+      "work": 5.560742699852345e-7,
+      "energyGain": 5.539248826945106e-7,
+      "shockDissipation": 1.1409554021335806e-9,
+      "relativeEnergyResidual": 0.0018134841747255957,
+      "kinematicError": 5.200788066346681e-9,
+      "shearKinematicError": 1.1655537371303877e-8,
+      "windowChecks": {
+        "expansions": 3,
+        "capturedFronts": 0,
+        "cellUpdates": 604,
+        "peakCells": 22,
+        "minWidth": 0.019808265696592386,
+        "maxWidth": 0.05529376816196281,
+        "maxRemapResidual": 2.0722033949880075e-20
+      },
+      "movingChecks": {
+        "segments": 80,
+        "stationary": 0,
+        "maxResidual": 1.0309997300339546e-10,
+        "maxGCLResidual": 1.0842021724855044e-19,
+        "minSpeed": 1.0123452304121872,
+        "maxSpeed": 1.0812095470197882
+      },
+      "topologyChecks": {
+        "splits": 0,
+        "merges": 0,
+        "skippedCellUpdates": 0,
+        "maxComponents": 1,
+        "maxConservationResidual": 0,
+        "events": []
+      },
+      "finalWindow": {
+        "start": 0.07488375353419562,
+        "end": 0.13017752169615843
+      }
+    },
+    {
+      "name": "shock_capture",
+      "problem": {
+        "material": {
+          "lambda": 0.3380281690140845,
+          "mu": 0.33098591549295775,
+          "nu": 0.147887323943662,
+          "alpha": 0.08450704225352113,
+          "beta": -0.02112676056338028
+        },
+        "F0": [
+          0,
+          0,
+          0
+        ],
+        "pulses": [
+          {
+            "start": 0,
+            "duration": 0.08,
+            "d": 0.002,
+            "h": 0.002
+          }
+        ],
+        "tEnd": 0.23,
+        "length": 1,
+        "frames": 61,
+        "cellsPerL": 400,
+        "fanStep": 0.00025,
+        "semianalytic": true,
+        "interactionMode": "characteristic"
+      },
+      "tEnd": 0.23,
+      "N": 97,
+      "steps": 77,
+      "failure": null,
+      "untracked": 0,
+      "fronts": 3,
+      "work": 5.560742699852345e-7,
+      "energyGain": 5.513145476350128e-7,
+      "shockDissipation": 1.5261454109259466e-9,
+      "relativeEnergyResidual": 0.005815009098301953,
+      "kinematicError": 5.199266899283926e-9,
+      "shearKinematicError": 1.0577622791281115e-8,
+      "windowChecks": {
+        "expansions": 17,
+        "capturedFronts": 2,
+        "cellUpdates": 3411,
+        "peakCells": 81,
+        "minWidth": 0.01970861146303518,
+        "maxWidth": 0.24656438062877475,
+        "maxRemapResidual": 1.0480055627777848e-19
+      },
+      "movingChecks": {
+        "segments": 150,
+        "stationary": 4,
+        "maxResidual": 5.067657404822512e-11,
+        "maxGCLResidual": 2.7755575615628914e-17,
+        "minSpeed": 1.0123452304121778,
+        "maxSpeed": 1.0812095470200833
+      },
+      "topologyChecks": {
+        "splits": 3,
+        "merges": 2,
+        "skippedCellUpdates": 84,
+        "maxComponents": 3,
+        "maxConservationResidual": 0,
+        "events": [
+          {
+            "t": 0.19561343956377614,
+            "kind": "split",
+            "before": 1,
+            "after": 2
+          },
+          {
+            "t": 0.19933333333333333,
+            "kind": "merge",
+            "before": 2,
+            "after": 1
+          },
+          {
+            "t": 0.22713445329698134,
+            "kind": "split",
+            "before": 1,
+            "after": 3
+          },
+          {
+            "t": 0.22899281276475603,
+            "kind": "merge",
+            "before": 3,
+            "after": 2
+          }
+        ]
+      },
+      "finalWindow": {
+        "start": 0.007113815179427418,
+        "end": 0.25367819580820217
+      }
+    },
+    {
+      "name": "topology",
+      "problem": {
+        "material": {
+          "lambda": 0.3380281690140845,
+          "mu": 0.33098591549295775,
+          "nu": 0.147887323943662,
+          "alpha": 0.08450704225352113,
+          "beta": -0.02112676056338028
+        },
+        "F0": [
+          0,
+          0,
+          0
+        ],
+        "pulses": [
+          {
+            "start": 0,
+            "duration": 0.08,
+            "d": 0.002,
+            "h": 0.002
+          },
+          {
+            "start": 0.185,
+            "duration": 0.004,
+            "d": 0.001,
+            "h": 0
+          }
+        ],
+        "tEnd": 0.21,
+        "length": 1,
+        "frames": 61,
+        "cellsPerL": 400,
+        "fanStep": 0.00025,
+        "semianalytic": true,
+        "interactionMode": "characteristic"
+      },
+      "tEnd": 0.21,
+      "N": 64,
+      "steps": 53,
+      "failure": null,
+      "untracked": 0,
+      "fronts": 5,
+      "work": 5.605734234024118e-7,
+      "energyGain": 5.562579157128373e-7,
+      "shockDissipation": 1.401076459546025e-9,
+      "relativeEnergyResidual": 0.005199017842014895,
+      "kinematicError": 5.207570280568339e-9,
+      "shearKinematicError": 1.1517529519195803e-8,
+      "windowChecks": {
+        "expansions": 10,
+        "capturedFronts": 1,
+        "cellUpdates": 2279,
+        "peakCells": 65,
+        "minWidth": 0.01972673041459097,
+        "maxWidth": 0.16403203997681673,
+        "maxRemapResidual": 2.7554621012351625e-20
+      },
+      "movingChecks": {
+        "segments": 62,
+        "stationary": 0,
+        "maxResidual": 8.919842642285403e-11,
+        "maxGCLResidual": 2.168404344971009e-19,
+        "minSpeed": 1.012345230412212,
+        "maxSpeed": 1.081209547019921
+      },
+      "topologyChecks": {
+        "splits": 2,
+        "merges": 2,
+        "skippedCellUpdates": 373,
+        "maxComponents": 3,
+        "maxConservationResidual": 0,
+        "events": [
+          {
+            "t": 0.185,
+            "kind": "split",
+            "before": 1,
+            "after": 3
+          },
+          {
+            "t": 0.189,
+            "kind": "merge",
+            "before": 3,
+            "after": 2
+          },
+          {
+            "t": 0.20518846525449744,
+            "kind": "merge",
+            "before": 2,
+            "after": 1
+          }
+        ]
+      },
+      "finalWindow": {
+        "start": 0,
+        "end": 0.16403203997681673
+      }
+    },
+    {
+      "name": "topology_control",
+      "problem": {
+        "material": {
+          "lambda": 0.3380281690140845,
+          "mu": 0.33098591549295775,
+          "nu": 0.147887323943662,
+          "alpha": 0.08450704225352113,
+          "beta": -0.02112676056338028
+        },
+        "F0": [
+          0,
+          0,
+          0
+        ],
+        "pulses": [
+          {
+            "start": 0,
+            "duration": 0.08,
+            "d": 0.002,
+            "h": 0.002
+          },
+          {
+            "start": 0.185,
+            "duration": 0.004,
+            "d": 0.001,
+            "h": 0
+          }
+        ],
+        "tEnd": 0.21,
+        "length": 1,
+        "frames": 61,
+        "cellsPerL": 400,
+        "fanStep": 0.00025,
+        "semianalytic": true,
+        "interactionMode": "characteristic",
+        "disableTopology": true
+      },
+      "tEnd": 0.21,
+      "N": 64,
+      "steps": 53,
+      "failure": null,
+      "untracked": 0,
+      "fronts": 5,
+      "work": 5.605734234024118e-7,
+      "energyGain": 5.562579157119276e-7,
+      "shockDissipation": 1.401076459546606e-9,
+      "relativeEnergyResidual": 0.005199017843636684,
+      "kinematicError": 5.207570280866495e-9,
+      "shearKinematicError": 1.1517529519250013e-8,
+      "windowChecks": {
+        "expansions": 10,
+        "capturedFronts": 1,
+        "cellUpdates": 2652,
+        "peakCells": 65,
+        "minWidth": 0.01972673041459097,
+        "maxWidth": 0.16403203997681673,
+        "maxRemapResidual": 2.7306140475603246e-20
+      },
+      "movingChecks": {
+        "segments": 62,
+        "stationary": 0,
+        "maxResidual": 8.919842642285403e-11,
+        "maxGCLResidual": 2.168404344971009e-19,
+        "minSpeed": 1.012345230412212,
+        "maxSpeed": 1.081209547019857
+      },
+      "finalWindow": {
+        "start": 0,
+        "end": 0.16403203997681673
+      }
+    },
+    {
+      "name": "topology_ui",
+      "problem": {
+        "material": {
+          "lambda": 0.3380281690140845,
+          "mu": 0.33098591549295775,
+          "nu": 0.147887323943662,
+          "alpha": 0.08450704225352113,
+          "beta": -0.02112676056338028
+        },
+        "F0": [
+          0,
+          0,
+          0
+        ],
+        "pulses": [
+          {
+            "start": 0,
+            "duration": 0.08,
+            "d": 0.002,
+            "h": 0.002
+          },
+          {
+            "start": 0.185,
+            "duration": 0.004,
+            "d": 0.001,
+            "h": 0
+          }
+        ],
+        "tEnd": 0.21,
+        "length": 1,
+        "frames": 601,
+        "cellsPerL": 400,
+        "fanStep": 0.00025,
+        "semianalytic": true,
+        "interactionMode": "characteristic"
+      },
+      "tEnd": 0.21,
+      "N": 64,
+      "steps": 104,
+      "failure": null,
+      "untracked": 0,
+      "fronts": 5,
+      "work": 5.605734234024117e-7,
+      "energyGain": 5.560864983369376e-7,
+      "shockDissipation": 1.40121353494517e-9,
+      "relativeEnergyResidual": 0.005504562652649719,
+      "kinematicError": 5.209767016769486e-9,
+      "shearKinematicError": 1.1556497819516318e-8,
+      "windowChecks": {
+        "expansions": 10,
+        "capturedFronts": 1,
+        "cellUpdates": 4262,
+        "peakCells": 65,
+        "minWidth": 0.01972673041459097,
+        "maxWidth": 0.16403203997681665,
+        "maxRemapResidual": 4.248695648496741e-20
+      },
+      "movingChecks": {
+        "segments": 126,
+        "stationary": 0,
+        "maxResidual": 1.3459366954293728e-10,
+        "maxGCLResidual": 1.0842021724855044e-19,
+        "minSpeed": 1.0123452304122114,
+        "maxSpeed": 1.081209547019874
+      },
+      "topologyChecks": {
+        "splits": 2,
+        "merges": 2,
+        "skippedCellUpdates": 661,
+        "maxComponents": 3,
+        "maxConservationResidual": 0,
+        "events": [
+          {
+            "t": 0.185,
+            "kind": "split",
+            "before": 1,
+            "after": 3
+          },
+          {
+            "t": 0.18760000000000002,
+            "kind": "merge",
+            "before": 3,
+            "after": 2
+          },
+          {
+            "t": 0.20264999999999997,
+            "kind": "merge",
+            "before": 2,
+            "after": 1
+          }
+        ]
+      },
+      "finalWindow": {
+        "start": 0,
+        "end": 0.16403203997681665
+      }
+    }
+  ]
+}

@@ -141,10 +141,10 @@ function clippedNodes(waves:AnalyticWave[],t:number,a:number,b:number,left:WaveS
   return out;
 }
 /** Аналитический след, в том числе внутри непрерывного веера. */
-export function exteriorTrace(window:InteractionWindow,t:number,side:'left'|'right'):WaveState|undefined{
+export function exteriorTrace(window:InteractionWindow,t:number,side:'left'|'right',x?:number):WaveState|undefined{
   const cut=side==='left'?window.leftCut:window.rightCut;
   if(!cut||!window.variableCuts)return cut;
-  return waveTrace(side==='left'?window.leftWaves:window.rightWaves,t,side==='left'?window.start:window.end,cut);
+  return waveTrace(side==='left'?window.leftWaves:window.rightWaves,t,x??(side==='left'?window.start:window.end),cut);
 }
 export function exteriorNodes(window:InteractionWindow,initial:WaveState,t:number,L:number){
   const build=window.variableCuts?clippedNodes:nodesFor;
@@ -175,6 +175,10 @@ export interface WindowSlab {
   t0:number; t1:number;
   window:InteractionWindow;
   component?:number;
+  /** A genuine accepted ALE segment uses a second endpoint. */
+  endWindow?:InteractionWindow;
+  /** Stationary analytic gaps inside the numerical envelope. */
+  gaps?:{start:number;end:number;state:WaveState}[];
 }
 /** Вложенные окна: на каждом слое охватывается причинный конус до его конца,
  *  а не до конечного горизонта. Включение целого пересекающего срез пакета
@@ -208,9 +212,18 @@ export function dynamicWindowSchedule(plan:AnalyticPlan,material:Material,pulses
   return slabs;
 }
 /** В истории на стыке выбирается правый слой (после принятого расширения). */
+export function slabAt(slabs:WindowSlab[]|undefined,t:number):WindowSlab|undefined{
+  if(!slabs?.length)return undefined;
+  // The history can contain hundreds of accepted time steps; binary search.
+  let lo=0,hi=slabs.length;
+  while(lo<hi){const m=(lo+hi)>>1;if(slabs[m].t1<=t+eps)lo=m+1;else hi=m;}
+  return slabs[Math.min(lo,slabs.length-1)];
+}
 export function windowAt(slabs:WindowSlab[]|undefined,fallback:InteractionWindow|undefined,t:number):InteractionWindow|undefined{
-  if(!slabs?.length)return fallback;
-  return (slabs.find(s=>s.t0<=t+eps&&s.t1>t+eps)??slabs.at(-1))!.window;
+  const s=slabAt(slabs,t);if(!s)return fallback;
+  if(!s.endWindow)return s.window;
+  const u=Math.max(0,Math.min(1,(t-s.t0)/(s.t1-s.t0)));
+  return {...s.window,start:s.window.start+u*(s.endWindow.start-s.window.start),end:s.window.end+u*(s.endWindow.end-s.window.end)};
 }
 
 export interface IndependentComponent {seeds:CausalSeed[];slabs:WindowSlab[]}

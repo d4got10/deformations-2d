@@ -37,7 +37,9 @@ import { solveLinear } from './newton.ts';
 import { profileAt, solveImpact, type ImpactSolution } from './impact.ts';
 import { traceFace, type AcousticMatrix } from './characteristics.ts';
 import { recoverConstant, type ConstantRecovery } from './analyticRecovery.ts';
-import { scanShockBirth, splitConservedGrid, type BirthCandidate } from './shockBirth.ts';
+import { characteristicCut, movingFlux } from './movingCut.ts';
+import { constantGaps, type ConstantGap } from './constantGaps.ts';
+import { scanShockBirth, splitConservedGrid, characteristicSpeeds, type BirthCandidate } from './shockBirth.ts';
 import { interactionWindow, dynamicWindowSchedule, independentComponents, profileIntegrals, exteriorNodes, exteriorTrace, exteriorIntegrals, type InteractionWindow, type WindowSlab, type IndependentComponent } from './interactionWindow.ts';
 import { planAnalytic, analyticNodes, analyticWavesAt, analyticPosition, analyticAverage, analyticBalances, analyticBoundaryIntegrals, type AnalyticDiagnostics, type AnalyticPlan, type AnalyticWave } from './semianalytic.ts';
 
@@ -69,7 +71,9 @@ export interface HybridProblem {
   /** Контрольный расчёт: отключить локализацию, не отключая аналитическую стадию. */
   globalInteraction?: boolean;
   /** Сравнение фиксированного прямоугольника и растущего причинного окна. */
-  interactionMode?: 'dynamic'|'fixed';
+  interactionMode?: 'characteristic'|'dynamic'|'fixed';
+  /** Disable sparse constant-gap blocks for the ALE control run. */
+  disableTopology?:boolean;
   disableRecovery?: boolean;
   /** Контрольный вариант с единой огибающей даже для независимых конусов. */
   disableMultipleWindows?: boolean;
@@ -124,6 +128,9 @@ export interface HybridResult {
   analytic?: AnalyticDiagnostics;
   interactionWindow?: InteractionWindow;
   dynamicWindows?: WindowSlab[];
+  movingChecks?:{segments:number;stationary:number;maxResidual:number;maxGCLResidual:number;minSpeed:number;maxSpeed:number};
+  topologyChecks?:{splits:number;merges:number;skippedCellUpdates:number;maxComponents:number;maxConservationResidual:number;
+    events:{t:number;kind:'split'|'merge';before:number;after:number}[]};
   componentWindows?: {slabs:WindowSlab[];window:InteractionWindow}[];
   multiAttempt?: {components:number;failure?:string};
   /** Внутренние интегралы отдельной независимой подобласти для сборки общего решения. */
@@ -236,7 +243,7 @@ interface ComponentContext {plan:AnalyticPlan;slabs:WindowSlab[]}
 export function solveHybrid(prob: HybridProblem, onProgress?: (fraction: number) => void): HybridResult {
   // Гладкие волны могут взаимодействовать, даже когда выделенные фронты разошлись.
   // Для характеристического режима не используем дорогой пробный расчёт вееров разрывами.
-  if(prob.semianalytic&&prob.interactionMode!=='fixed'&&!prob.globalInteraction&&!prob.disableMultipleWindows){
+  if(prob.semianalytic&&prob.interactionMode!=='fixed'&&prob.interactionMode!=='characteristic'&&!prob.globalInteraction&&!prob.disableMultipleWindows){
     const L=prob.length??1,plan=planAnalytic(prob,L),h=1/(prob.cellsPerL??400);
     const components=independentComponents(plan,prob.material,prob.pulses,L,prob.tEnd,3*h,h);
     if(components.length>1){
@@ -378,7 +385,8 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
   let initialExact: ImpactSolution | null = null;
   let initialAnalyticUntil = 0;
   const analytic: AnalyticPlan | undefined = component?.plan??prepared??(prob.semianalytic ? planAnalytic(prob,L) : undefined);
-  const pad=3/(prob.cellsPerL??400);
+  const characteristicWindow=prob.semianalytic&&prob.interactionMode==='characteristic';
+  const pad=(characteristicWindow?2:3)/(prob.cellsPerL??400);
   const finalWindow=component?.slabs.at(-1)?.window??(analytic && !prob.globalInteraction ? interactionWindow(analytic,mat,prob.pulses,L,tEnd,pad) : undefined);
   const fixedWidth=(finalWindow?.end??L)-(finalWindow?.start??0);
   // Сохраняем ту же номинальную сетку, что и у прямоугольного режима,
@@ -396,6 +404,12 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
   let local=!!(window?.leftCut||window?.rightCut);
   const windowChecks:NonNullable<HybridResult['windowChecks']>={expansions:0,capturedFronts:0,cellUpdates:0,peakCells:0,
     minWidth:xMax-xMin,maxWidth:xMax-xMin,maxRemapResidual:0};
+  const moving=prob.semianalytic&&prob.interactionMode==='characteristic'&&schedule.length>0;
+  const acceptedWindows:WindowSlab[]=[];
+  const movingChecks:NonNullable<HybridResult['movingChecks']>={segments:0,stationary:0,maxResidual:0,maxGCLResidual:0,minSpeed:Infinity,maxSpeed:0};
+  const topology=moving&&!prob.disableTopology;
+  const topologyChecks:NonNullable<HybridResult['topologyChecks']>={splits:0,merges:0,skippedCellUpdates:0,maxComponents:1,maxConservationResidual:0,events:[]};
+  let previousComponents=1;
   let fallbackFaces = 0;
   const frontChecks = { fits: 0, sonicFits: 0, maxRHResidual: 0, maxSonicResidual: 0, minDissipationMargin: Infinity };
   const c = { m: mat, continuousFans: characteristic };
@@ -1440,7 +1454,13 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
   };
   const advanceWindow=()=>{
     while(slabIndex+1<schedule.length&&t>=schedule[slabIndex].t1-1e-13){
-      const next=schedule[slabIndex+1].window;
+      const target=schedule[slabIndex+1];
+      // Prior motion only expands the certified envelope. If it has
+      // exceeded a preplanned slab, enlarge the next slab and reclassify
+      // swept shocks before remapping rather than clipping back.
+      const next=moving&&window
+        ?interactionWindow(analytic!,mat,prob.pulses,L,target.t1,pad,window,true)
+        :target.window;
       if(!growWindow(next)){stopAt('front','Не удалось консервативно расширить причинную область',xMin);return;}
       slabIndex++;
     }
@@ -1616,6 +1636,15 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
   while (!failure && t < tEnd - 1e-13 && steps < maxSteps) {
     // наклоны, скорость звука, активная часть каждой области
     let cmax = 1e-6;
+    // A plateau is recognized from the current conservative means, not
+    // from a colour/threshold in the output plot. The guard is at least
+    // the maximum characteristic travel over any step accepted below (C dt <= .8h).
+    const gaps:ConstantGap[][]=regions.map(r=>topology&&!r.passive?constantGaps(r.xs,r.U,.8*h):[]);
+    const masks=regions.map((r,i)=>{
+      const mask:(ConstantGap|undefined)[]=Array(r.n).fill(undefined);
+      for(const g of gaps[i])for(let j=g.first;j<=g.last;j++)mask[j]=g;
+      return mask;
+    });
     for (let i = 0; i < regions.length; i++) {
       const r = regions[i];
       if (r.passive) {
@@ -1634,10 +1663,11 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
           break;
         }
       }
-      nAct[i] = i === regions.length - 1 ? Math.min(r.n, last + 4) : r.n;
+      nAct[i] = i === regions.length - 1 && !moving ? Math.min(r.n, last + 4) : r.n;
       slopesOf(r, slope[i]);
       const Ac = acm[i];
       for (let j = 0; j < Math.min(r.n, nAct[i] + 1); j++) {
+        if(masks[i][j])continue;
         acoustic(r.U[4 * j], r.U[4 * j + 1], Ac, 3 * j);
         const a = Ac[3 * j];
         const b = Ac[3 * j + 1];
@@ -1650,6 +1680,7 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
       stopAt('front','Нарушена проверка границы скорости причинного окна',xMin);break;
     }
     let dt = (cfl * h) / cmax;
+    if(moving)dt=Math.min(dt,.8*h/window!.speedBound);
     const tFrame = frameTime(nextFrame);
     for (const b of [...changes.filter((x) => !applied.has(x)), tFrame, tEnd, schedule[slabIndex]?.t1??tEnd]) if (b > t + 1e-13 && t + dt > b) dt = b - t;
 
@@ -1668,6 +1699,7 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
         const P = pred[i];
         const Ac = acm[i];
         for (let j = 0; j < Math.min(r.n, nAct[i] + 1); j++) {
+          if(masks[i][j])continue;
           const o = 4 * j;
           const q = 3 * j;
           P[o] = r.U[o] + 0.5 * dt * S[o + 2];
@@ -1786,19 +1818,53 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
     // потоки и обновление
     const d = dCur;
     const hs = hCur;
+    const flatGaps=gaps.flat().sort((a,b)=>a.start-b.start);
+    const components=1+flatGaps.length;
+    if(topology&&dt>1e-15){
+      if(components!==previousComponents){
+        const kind=components>previousComponents?'split':'merge';
+        topologyChecks.events.push({t,kind,before:previousComponents,after:components});
+        if(kind==='split')topologyChecks.splits+=components-previousComponents;
+        else topologyChecks.merges+=previousComponents-components;
+      }
+      previousComponents=components;topologyChecks.maxComponents=Math.max(topologyChecks.maxComponents,components);
+    }
+    const oldWindow=window;
+    let nextXMin=xMin,nextXMax=xMax;
+    // The stationary start-of-slab bounds cover the complete causal cone
+    // up to the end of the slab. Thus outward motion cannot expose a
+    // previously influenced point. In the presence of a swept shock,
+    // physical boundary or undefined acoustic state, keep that cut fixed.
+    const move=(side:'left'|'right')=>{
+      if(!moving||!window||!(side==='left'?window.leftCut:window.rightCut)||dt<=1e-15)return null;
+      const x=side==='left'?xMin:xMax;
+      const waves=side==='left'?window.leftWaves:window.rightWaves;
+      const motion=characteristicCut(x,t,dt,side==='left'?0:3,(xx,tt,family)=>{
+        const w=exteriorTrace(window!,tt,side,xx);
+        return w?(characteristicSpeeds(mat,w)?.[family]??null):null;
+      },window.speedBound,(a,b)=>{
+        if(b<=1e-11||b>=L-1e-11)return false;
+        return waves.filter(w=>w.kind==='shock').every(w=>{
+          const p=analyticPosition(w,w.lo,t),q=analyticPosition(w,w.lo,t+dt);
+          const future=analyticPosition(w,w.lo,schedule[slabIndex]?.t1??t+dt);
+          return side==='left'?p<a-1e-11&&Math.max(q,future)<b-1e-11:p>a+1e-11&&Math.min(q,future)>b+1e-11;
+        });
+      });
+      if(!motion){movingChecks.stationary++;return null;}
+      movingChecks.segments++;
+      movingChecks.maxResidual=Math.max(movingChecks.maxResidual,motion.residual);
+      movingChecks.minSpeed=Math.min(movingChecks.minSpeed,Math.abs(motion.speed));
+      movingChecks.maxSpeed=Math.max(movingChecks.maxSpeed,Math.abs(motion.speed));
+      return motion;
+    };
+    const ml=move('left'),mr=move('right');if(ml)nextXMin=ml.x1;if(mr)nextXMax=mr.x1;
     const cutFlux=(side:'left'|'right'):V4|undefined=>{
       if(!window)return undefined;
       const trace=exteriorTrace(window,t,side);
       if(!trace)return undefined;
-      if(!window.variableCuts)return exactFlux(trace);
-      // На срезе внутри веера состояние меняется во времени. Используем
-      // один физический поток, интегрированный по принятому шагу.
-      const q:V4=[0,0,0,0];
-      for(const [u,weight] of [[.5-Math.sqrt(3/5)/2,5/18],[.5,4/9],[.5+Math.sqrt(3/5)/2,5/18]]){
-        const f=exactFlux(exteriorTrace(window,t+u*dt,side)!);
-        for(let k=0;k<4;k++)q[k]+=weight*f[k];
-      }
-      return q;
+      if(!window.variableCuts||dt<=1e-15)return exactFlux(trace);
+      const x0=side==='left'?xMin:xMax,x1=side==='left'?nextXMin:nextXMax;
+      return movingFlux(dt,x0,x1,(x,u)=>exteriorTrace(window!,t+u*dt,side,x)!,exactFlux);
     };
     const leftFlux=cutFlux('left'),rightFlux=cutFlux('right');
     for (let i = 0; i < regions.length; i++) {
@@ -1813,6 +1879,10 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
       const fr = new Float64Array(4);
       // внутренние грани
       for (let j = 0; j < Math.min(na, n - 1); j++) {
+        // Both sides of an inactive block see the identical analytic
+        // flux; active neighbours participate in the same balance.
+        const gap=masks[i][j]??masks[i][j+1];
+        if(gap){flux.set(exactFlux(gap.state),4*(j+1));continue;}
         const cj = 0.5 * (r.xs[j] + r.xs[j + 1]);
         const cj1 = 0.5 * (r.xs[j + 1] + r.xs[j + 2]);
         const xf = r.xs[j + 1];
@@ -1883,10 +1953,16 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
         for (let k = 0; k < 4; k++) flux[4 * n + k] = ff[k] - f.G * f.wm[k];
       }
       // новые длины: стенки-фронты сдвигаются
-      const a1 = i === 0 ? xMin : fronts[i - 1].x + dt * fronts[i - 1].G;
-      const b1 = i === regions.length - 1 ? xMax : fronts[i].x + dt * fronts[i].G;
+      const a1 = i === 0 ? nextXMin : fronts[i - 1].x + dt * fronts[i - 1].G;
+      const b1 = i === regions.length - 1 ? nextXMax : fronts[i].x + dt * fronts[i].G;
       const upto = i === regions.length - 1 && na < n ? na : n;
       for (let j = 0; j < upto; j++) {
+        if(masks[i][j]){
+          topologyChecks.skippedCellUpdates++;
+          topologyChecks.maxConservationResidual=Math.max(topologyChecks.maxConservationResidual,
+            dt*Math.hypot(...[0,1,2,3].map(k=>flux[4*(j+1)+k]-flux[4*j+k])));
+          continue;
+        }
         const lo = r.xs[j + 1] - r.xs[j];
         const xa = j === 0 ? a1 : r.xs[j];
         const xb = j === n - 1 ? b1 : r.xs[j + 1];
@@ -1937,6 +2013,18 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
       shockDiss+=dd;numericDissipation+=dd;
     }
     for (const f of fronts) f.x += dt * f.G;
+    if(moving&&oldWindow){
+      const endWindow={...oldWindow,start:nextXMin,end:nextXMax};
+      xMin=nextXMin;xMax=nextXMax;window=endWindow;
+      if(dt>1e-15){
+        acceptedWindows.push({t0:t,t1:t+dt,window:oldWindow,endWindow,gaps:flatGaps.map(g=>({start:g.start,end:g.end,state:g.state}))});
+        // Discrete geometric conservation law, including when both cuts move.
+        const swept=(mr?.speed??0)-(ml?.speed??0);
+        movingChecks.maxGCLResidual=Math.max(movingChecks.maxGCLResidual,
+          Math.abs((endWindow.end-endWindow.start)-(oldWindow.end-oldWindow.start)-dt*swept));
+      }
+      windowChecks.maxWidth=Math.max(windowChecks.maxWidth,xMax-xMin);
+    }
     // пассивные области между фронтами получают состояния с фронтов
     for (let i = 0; i < regions.length; i++) {
       const r = regions[i];
@@ -1951,7 +2039,8 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
     ub3 += hs * dt;
     t += dt;
     const activeCells=regions.reduce((sum,r)=>sum+(r.passive?0:r.n),0);
-    windowChecks.cellUpdates+=activeCells;windowChecks.peakCells=Math.max(windowChecks.peakCells,activeCells);
+    const numericCells=activeCells-flatGaps.reduce((s,g)=>s+g.last-g.first+1,0);
+    windowChecks.cellUpdates+=numericCells;windowChecks.peakCells=Math.max(windowChecks.peakCells,numericCells);
     if(local && window){
       const check=(r:Region,right:boolean,w:V4)=>{
         const q=endValue(r,right);
@@ -2046,7 +2135,9 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
     initialAnalyticUntil,
     analytic: analytic?.diagnostics,
     interactionWindow: window,
-    dynamicWindows: schedule.length ? schedule.slice(0,slabIndex+1).filter(s=>s.t0<(windowChecks.recovery?.time??t)).map(s=>({...s,t1:Math.min(windowChecks.recovery?.time??t,s.t1)})) : undefined,
+    topologyChecks:topology?topologyChecks:undefined,
+    movingChecks:moving?{...movingChecks,minSpeed:Number.isFinite(movingChecks.minSpeed)?movingChecks.minSpeed:0}:undefined,
+    dynamicWindows: moving?acceptedWindows:schedule.length ? schedule.slice(0,slabIndex+1).filter(s=>s.t0<(windowChecks.recovery?.time??t)).map(s=>({...s,t1:Math.min(windowChecks.recovery?.time??t,s.t1)})) : undefined,
     windowChecks: prob.semianalytic ? windowChecks : undefined,
     componentBalance,
     birthChecks: prob.semianalytic ? birthChecks : undefined,

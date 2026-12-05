@@ -81,3 +81,11 @@ export const RESEARCH_DEMO = {
   /** Только начальное окно визуализации, не граница расчётной области. */
   viewDepth: 0.235,
 };
+
+/** Проверенная демонстрация появления и исчезновения постоянного промежутка. */
+export const TOPOLOGY_DEMO = {
+  ...RESEARCH_DEMO,
+  pulseName: 'Демонстрация метода: разделение и слияние областей',
+  pulses: [...RESEARCH_DEMO.pulses, {start:.185,duration:.004,d:.001,h:0}],
+  tEnd:.21,
+};

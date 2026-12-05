@@ -25,7 +25,7 @@ const fail = (msg) => {
   errors.push(msg);
   console.error('FAIL:', msg);
 };
-const browser = await chromium.launch();
+const browser = await chromium.launch({executablePath: process.env.CHROMIUM_PATH||undefined});
 try {
   for (const scheme of ['light', 'dark']) {
     const page = await browser.newPage({ viewport: { width: 1280, height: 1500 }, colorScheme: scheme });
@@ -203,8 +203,8 @@ try {
     await page.waitForFunction(() => window.__series.computing===0 && window.__series.hyb?.analytic?.interactionType==='fan-fan',null,{timeout:60000});
     if((await page.locator('#s-material').inputValue())!=='Материал 2 — демонстрационный (p0 = s0 = 0)')fail('демонстрация не выбрала материал');
     if((await page.locator('#s-method').inputValue())!=='semianalytic' || (await page.locator('#s-field').inputValue())!=='s')fail('не выбрано представление демонстрации');
-    const demo=await page.evaluate(()=>({N:window.__series.hyb.N,tEnd:window.__series.tEnd,t:window.__series.t,playing:window.__series.playing,failure:window.__series.hyb.failure}));
-    if(demo.N!==22 || Math.abs(demo.tEnd-.19)>1e-12 || demo.playing || demo.failure)fail('демонстрация не воспроизвела проверенный расчёт');
+    const demo=await page.evaluate(()=>({N:window.__series.hyb.N,tEnd:window.__series.tEnd,t:window.__series.t,playing:window.__series.playing,failure:window.__series.hyb.failure,moving:window.__series.hyb.movingChecks}));
+    if(demo.N!==20 || !(demo.moving?.segments>0) || Math.abs(demo.tEnd-.19)>1e-12 || demo.playing || demo.failure)fail('демонстрация не воспроизвела проверенный расчёт');
     if(!(await page.locator('#s-regions-panel').isVisible()))fail('нет карты областей');
     if(!(await page.locator('#s-region-summary').innerText()).includes('Характеристический расчёт'))fail('нет пояснения численного окна');
     await page.locator('#s-regions').scrollIntoViewIfNeeded();
@@ -215,6 +215,14 @@ try {
     await page.click('#s-region-focus');
     if(!(await page.evaluate(()=>window.__series.xtWin?.t0>.1)))fail('приближение взаимодействия не сработало');
 
+    await page.selectOption('#s-pulse-preset','Демонстрация метода: разделение и слияние областей');
+    await page.waitForFunction(()=>window.__series?.hyb?.topologyChecks?.merges>0 && window.__series.computing===0 && Math.abs(window.__series.tEnd-.21)<1e-12,null,{timeout:60000});
+    await page.evaluate(()=>{
+      const r=document.getElementById('s-time');
+      r.value=String(.186/window.__series.tEnd);r.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    if(!(await page.locator('#s-region-summary').innerText()).includes('; ['))fail('нет нескольких вычислительных областей на сечении');
+    await page.locator('#s-regions-panel').screenshot({path:`${outDir}/dynamic-topology-${scheme}.png`});
     // Мобильная ширина: нет горизонтальной прокрутки страницы.
     await page.setViewportSize({ width: 390, height: 900 });
     await page.waitForTimeout(200);
