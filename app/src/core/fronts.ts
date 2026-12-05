@@ -139,6 +139,8 @@ export interface FrontsResult {
 
 interface Ctx {
   m: Material;
+  /** Интегрировать гладкие волновые кривые, не используя ударные адиабаты для их шагов. */
+  continuousFans?: boolean;
 }
 
 function T2(c: Ctx, X: V2): V2 {
@@ -250,8 +252,60 @@ interface WaveOut {
  * ε ≥ 0 (или линейно вырожденное семейство) — одна ударная волна; ε < 0 — простая волна,
  * разбитая на n слабых фронтов.
  */
+/** Интегрирование простой волны dF/dq = r(F), dv/dq = -C(F)r(F).
+ * Узлы RK4 нужны локальному решателю как квадратурные точки, это не фронты.
+ * В невыпуклой/особой области, где монотонность не подтверждается, оставляем
+ * существующий локальный решатель составных волн. */
+function continuousFan(c: Ctx, a: State, f: Fam, dir: 1 | -1, eps: number, n: number, r0: V2): WaveOut | null {
+  if (a.F[1] === 0 && Math.abs(r0[1]) < 1e-12) return null; // одноосные контактные разрывы
+  let cur = a;
+  let orientation = r0;
+  const pieces: WaveOut['pieces'] = [];
+  const step = eps / Math.max(1, n);
+  const tangent = (F: V2, ref: V2) => {
+    if (Math.hypot(...F) < 1e-12) return null;
+    const e = eig(c, F), k = fi(f);
+    if (!(e.lam[k] > 0)) return null;
+    const cc = Math.sqrt(e.lam[k]);
+    let r = e.vec[k];
+    if (r[0] * ref[0] + r[1] * ref[1] < 0) r = [-r[0], -r[1]];
+    return { r, c: cc };
+  };
+  const shift = (F: V2, r: V2, dt: number): V2 => [F[0] + dt * r[0], F[1] + dt * r[1]];
+  const first = tangent(a.F, orientation);
+  if (!first) return null;
+  let previousSpeed = first.c;
+  const initialSpeed = first.c;
+  for (let j = 0; j < Math.max(1, n); j++) {
+    const k1 = tangent(cur.F, orientation);
+    if (!k1) return null;
+    const k2 = tangent(shift(cur.F, k1.r, step / 2), k1.r);
+    if (!k2) return null;
+    const k3 = tangent(shift(cur.F, k2.r, step / 2), k2.r);
+    if (!k3) return null;
+    const k4 = tangent(shift(cur.F, k3.r, step), k3.r);
+    if (!k4) return null;
+    const F: V2 = [0, 1].map(k => cur.F[k] + step / 6 * (k1.r[k] + 2*k2.r[k] + 2*k3.r[k] + k4.r[k])) as V2;
+    const v: V2 = [0, 1].map(k => cur.v[k] - dir * step / 6 * (k1.c*k1.r[k] + 2*k2.c*k2.r[k] + 2*k3.c*k3.r[k] + k4.c*k4.r[k])) as V2;
+    const end = tangent(F, k4.r);
+    if (!end || end.c > previousSpeed + 1e-8 * initialSpeed) return null;
+    // Не переходить через сингулярность F=0 одним шагом.
+    if (Math.hypot(...F) < 1e-10 || (cur.F[0]*F[0] + cur.F[1]*F[1] < 0)) return null;
+    cur = { F, v };
+    orientation = end.r;
+    pieces.push({ G: dir * (previousSpeed + end.c) / 2, kind: 'simple', behind: cur });
+    previousSpeed = end.c;
+  }
+  if (Math.abs(initialSpeed - previousSpeed) < 1e-8 * initialSpeed) return null; // линейно вырожденная волна
+  return { pieces, behind: cur };
+}
+
 function wave(c: Ctx, a: State, f: Fam, dir: 1 | -1, eps: number, nFan: number, split = false): WaveOut {
   const R = orientedR(c, a.F, f);
+  if (c.continuousFans && eps < 0 && !split) {
+    const fan = continuousFan(c, a, f, dir, eps, nFan, R.r);
+    if (fan) return fan;
+  }
   // число фронтов пучка задаётся извне и не меняется внутри итераций Ньютона (иначе невязка разрывна)
   // Разрежение разбивается на слабые скачки и у линейно вырожденного в точке a семейства: при s = 0
   // материал кусочно-линеен (разные модули при p < 0 и p > 0), и веер, проходящий через p = 0, —

@@ -35,6 +35,12 @@ try {
 
     // Серия ударов открывается сразу, без переключения вкладок.
     if (!(await page.locator('#s-scene').isVisible())) fail('серия ударов не открылась при загрузке');
+    await page.waitForFunction(() => window.__series?.hyb?.smoothMethod === 'characteristics' && window.__series.computing === 0, null, { timeout: 60000 });
+    if ((await page.locator('#s-method').inputValue()) !== 'characteristics') fail('по умолчанию не выбран метод характеристик');
+    if (await page.evaluate(() => window.__series.hyb.segments.some(s => s.kind !== 'shock'))) fail('в характеристическом режиме найден искусственный фронт веера');
+    if (!(await page.locator('#s-t-end').isEnabled())) fail('нет настройки горизонта характеристик');
+    await page.screenshot({ path: `${outDir}/series-characteristics-${scheme}.png`, fullPage: false });
+    await page.selectOption('#s-method', 'fronts');
     await page.waitForFunction(() => window.__series?.res && window.__series.computing === 0, null, { timeout: 60000 });
     const ser = await page.evaluate(() => ({ kin: window.__series.res.kinematicError, n: window.__series.res.frames.length, w: window.__series.res.work, e: window.__series.res.energyGain }));
     if (Math.abs(ser.kin) > 1e-8) fail(`серия ударов: кинематический баланс ${ser.kin}`);

@@ -51,6 +51,11 @@ const PULSE_PRESETS: Record<string, Pulse[]> = {
     { start: 0.25, duration: 0.08, d: 0.002 },
     { start: 0.5, duration: 0.08, d: 0.002 },
   ],
+  'Косой удар, затем два нормальных': [
+    { start: 0, duration: 0.08, d: 0.002, h: 0.002 },
+    { start: 0.25, duration: 0.08, d: 0.002, h: 0 },
+    { start: 0.5, duration: 0.08, d: 0.002, h: 0 },
+  ],
   'Нарастающие удары': [
     { start: 0, duration: 0.08, d: 0.001 },
     { start: 0.2, duration: 0.08, d: 0.002 },
@@ -118,11 +123,8 @@ const st = {
   speed: 0.12,
   t: 0.6,
   res: null as SeriesResult | null,
-  /**
-   * 'fronts' — метод волновых фронтов (как в диссертации), 'hybrid' — ударные волны выделяются точно,
-   * вееры считаются на сетке (гладкие), 'fv' — конечные объёмы (для сравнения).
-   */
-  method: 'fronts' as 'fronts' | 'hybrid' | 'fv',
+  /** Характеристическое трассирование — основной экспериментальный метод; остальные — для сравнения. */
+  method: 'characteristics' as 'characteristics' | 'fronts' | 'hybrid' | 'fv',
   /** Гибрид: ячеек на L. */
   hybCells: 400,
   hyb: null as HybridResult | null,
@@ -250,12 +252,14 @@ function buildControls() {
 
   const fsN = fieldset(c, 'Расчёт и отображение');
   const msel = document.createElement('select');
-  msel.add(new Option('волновые фронты (как в диссертации)', 'fronts'));
+  msel.add(new Option('характеристики + ударные фронты (эксп.)', 'characteristics'));
+  msel.add(new Option('волновые фронты (дискретные вееры, сравнение)', 'fronts'));
   msel.add(new Option('ударные волны + сетка (гладкие вееры)', 'hybrid'));
   msel.add(new Option('конечные объёмы (для сравнения)', 'fv'));
   msel.value = st.method;
   msel.addEventListener('change', () => {
     st.method = msel.value as typeof st.method;
+    updateMethodControls();
     schedule();
   });
   row(fsN, 'Метод', msel, 's-method');
@@ -267,10 +271,29 @@ function buildControls() {
   qcb.checked = st.untilQuiet;
   qcb.addEventListener('change', () => {
     st.untilQuiet = qcb.checked;
+    updateMethodControls();
     schedule();
   });
   ql.append(qcb, 'считать, пока фронты могут встретиться (конечные объёмы — до того же момента)');
   fsN.appendChild(ql);
+  const tEndInput = numInput(st.tBase, '0.1', (v) => {
+    st.tBase = Math.min(30, Math.max(0.05, v));
+    tEndInput.value = String(st.tBase);
+    schedule();
+  }, 'конечное безразмерное время расчёта');
+  row(fsN, 'T · c1/L', tEndInput, 's-t-end');
+  const characteristicHint = document.createElement('p');
+  characteristicHint.className = 'hint';
+  characteristicHint.textContent = 'Характеристический режим: фиксированное время, без предварительного расчёта дискретных вееров. Начальный допустимый автомодельный профиль переносится в расчёт, далее интегрируются характеристики; ударные разрывы выделяются отдельно.';
+  fsN.appendChild(characteristicHint);
+  function updateMethodControls() {
+    const char = st.method === 'characteristics';
+    qcb.disabled = char;
+    qcb.checked = !char && st.untilQuiet;
+    tEndInput.disabled = !char && st.untilQuiet;
+    characteristicHint.hidden = !char;
+  }
+  updateMethodControls();
   const fanSel = document.createElement('select');
   for (const [v, l] of [
     [5e-4, 'грубо — 5·10⁻⁴ на луч'],
@@ -285,7 +308,7 @@ function buildControls() {
     st.fanStep = +fanSel.value;
     schedule();
   });
-  row(fsN, 'Шаг веера', fanSel, 's-fan-step');
+  row(fsN, 'Шаг кривой / веера', fanSel, 's-fan-step');
   const fl = document.createElement('label');
   fl.className = 'check';
   const fcb = document.createElement('input');
@@ -333,12 +356,12 @@ function buildControls() {
   const hsel = document.createElement('select');
   for (const n of [200, 400, 800]) hsel.add(new Option(`${n} ячеек на L${n === 400 ? ' (по умолчанию)' : n === 800 ? ' (в 4 раза дольше)' : ''}`, String(n)));
   hsel.value = String(st.hybCells);
-  hsel.title = 'Гибридный метод: сетка, на которой считаются вееры между выделенными ударными волнами';
+  hsel.title = 'Характеристический и гибридный методы: сетка между выделенными ударными фронтами';
   hsel.addEventListener('change', () => {
     st.hybCells = +hsel.value;
     schedule();
   });
-  row(fsN, 'Сетка (гибрид)', hsel, 's-hyb-grid');
+  row(fsN, 'Сетка (гибрид / хар.)', hsel, 's-hyb-grid');
   const fsel = document.createElement('select');
   for (const [k, v] of Object.entries(FIELD_LABELS)) fsel.add(new Option(v, k));
   fsel.addEventListener('change', () => {
@@ -453,7 +476,7 @@ function schedule() {
  */
 let busySince = 0;
 let busyTimer = 0;
-const METHOD_NAMES = { fronts: 'метод фронтов', hybrid: 'гибрид (ударные волны + сетка)', fv: 'конечные объёмы' } as const;
+const METHOD_NAMES = { characteristics: 'метод характеристик', fronts: 'метод фронтов', hybrid: 'гибрид (ударные волны + сетка)', fv: 'конечные объёмы' } as const;
 function updateBusy() {
   const box = document.getElementById('s-busy');
   const sec = document.querySelector('#page-series section');
@@ -488,6 +511,7 @@ async function compute() {
     st.res = res;
     st.fronts = fronts;
     st.hyb = hyb;
+    hybInterpInfo = null;
     st.fvMeta = meta;
     st.tEnd = fronts ? fronts.tEnd : hyb ? hyb.tEnd : meta ? meta.tEnd : st.tBase;
     st.xView = fronts ? fronts.xView : hyb ? hyb.xView : meta ? meta.length : 1;
@@ -523,7 +547,7 @@ async function compute() {
       }
     };
     if (st.method === 'fronts') worker.postMessage({ id, method: 'fronts', prob: { material: prob.material, F0: prob.F0, pulses: prob.pulses, tEnd: prob.tEnd, frames: FRONT_FRAMES, untilQuiet: st.untilQuiet, fanStep: st.fanStep } });
-    else if (st.method === 'hybrid') worker.postMessage({ id, method: 'hybrid', prob: hybridProblem(prob) });
+    else if (st.method === 'hybrid' || st.method === 'characteristics') worker.postMessage({ id, method: 'hybrid', prob: hybridProblem(prob) });
     else worker.postMessage({ id, method: 'fv', prob, match: fvMatch() });
   } catch {
     // запасной путь — в основном потоке
@@ -532,7 +556,7 @@ async function compute() {
       const { trackFronts } = await import('../core/fronts.ts');
       const fr = trackFronts({ material: prob.material, F0: prob.F0, pulses: prob.pulses, tEnd: prob.tEnd, frames: FRONT_FRAMES, untilQuiet: st.untilQuiet, fanStep: st.fanStep });
       done(framesFromFronts(fr), performance.now() - t0, fr);
-    } else if (st.method === 'hybrid') {
+    } else if (st.method === 'hybrid' || st.method === 'characteristics') {
       const { solveHybrid } = await import('../core/hybrid.ts');
       const hr = solveHybrid(hybridProblem(prob));
       done(framesFromHybrid(hr), performance.now() - t0, null, null, hr);
@@ -573,7 +597,10 @@ const HYB_FRAMES = 601;
 const HYB_MAX_CELLS = 2400;
 
 function hybridProblem(prob: SeriesProblem) {
-  return { material: prob.material, F0: prob.F0, pulses: prob.pulses, tEnd: prob.tEnd, frames: HYB_FRAMES, cellsPerL: st.hybCells, maxCells: HYB_MAX_CELLS, untilQuiet: st.untilQuiet, fanStep: st.fanStep };
+  return { material: prob.material, F0: prob.F0, pulses: prob.pulses, tEnd: prob.tEnd, frames: HYB_FRAMES, cellsPerL: st.hybCells, maxCells: HYB_MAX_CELLS,
+    untilQuiet: st.method === 'characteristics' ? false : st.untilQuiet, fanStep: st.fanStep,
+    smoothMethod: st.method === 'characteristics' ? 'characteristics' as const : 'fv' as const,
+    length: st.method === 'characteristics' ? Math.max(1, 1.25 * prob.tEnd) : 1 };
 }
 
 /** Кадр гибрида, ближайший к моменту t. */
@@ -832,13 +859,21 @@ function renderStatus() {
   const hy = st.hyb;
   if (r && hy && !st.computing) {
     const numDiss = hy.work - hy.energyGain - hy.shockDissipation;
+    const char = hy.smoothMethod === 'characteristics';
     add(
       'info',
-      `Гибридный метод: ударные волны выделены точно (условия на разрывах (2.40)–(2.42) на каждом шаге), вееры посчитаны на сетке ${Math.round(hy.cellsPerL)} ячеек на L (всего ${hy.N}) как гладкое решение — без лучей. ` +
+      (char
+        ? `Метод характеристик (экспериментальный): непрерывные области рассчитываются обратным трассированием четырёх характеристик и консервативным потоком. На сетке ${Math.round(hy.cellsPerL)} ячеек на L (${hy.N} всего). `
+        : `Гибридный метод: ударные волны выделены точно (условия на разрывах (2.40)–(2.42) на каждом шаге), вееры посчитаны на сетке ${Math.round(hy.cellsPerL)} ячеек на L (всего ${hy.N}) как гладкое решение — без лучей. `) +
         `${hy.steps} шагов, ${hy.events} точных задач (удары, встречи и отражения ударных волн), до ${hy.maxFronts} выделенных разрывов одновременно, ${st.ms.toFixed(0)} мс. ` +
         `Кинематический баланс: p — ${hy.kinematicError.toExponential(1)}, s — ${hy.shearKinematicError.toExponential(1)}. Энергия: работа границы ${fmt(hy.work, 4)} = прирост энергии ${fmt(hy.energyGain, 4)} + диссипация на ударных волнах (2.45) ${fmt(hy.shockDissipation, 3)} + численная ${numDiss.toExponential(1)}.`,
     );
-    add(
+    if (char) {
+      add('info', `${hy.initialAnalyticUntil ? `Автомодельный профиль до t = ${fmt(hy.initialAnalyticUntil, 4)}` : 'Допустимый прямой автомодельный профиль не получен, расчёт на сетке с начала'}; характеристических граней: ${hy.characteristicFaces ?? 0}, запасной консервативный поток: ${hy.fallbackFaces ?? 0}. Простые волны не отслеживаются как разрывы. Отдано сетке физических фронтов: ${hy.untracked}. Горизонт: t = ${fmt(hy.tEnd, 4)}.`);
+      const rel = Math.abs(numDiss) / Math.max(Math.abs(hy.work), Math.abs(hy.energyGain), 1e-30);
+      add(rel > 0.05 ? 'warn' : 'info', `Относительный остаток энергетического баланса ${(100*rel).toFixed(2)} %. Он включает рассеяние на невыделенных фронтах и численную диссипацию. Для научной интерпретации проверяйте сходимость.`);
+      if (st.pulses.some(p => p.start + p.duration > hy.tEnd + 1e-12)) add('warn', 'Некоторые импульсы выходят за горизонт расчёта. Увеличьте T · c1/L, чтобы увидеть всю серию.');
+    } else add(
       'info',
       'Узкий веер, который сетка всё равно не разрешила бы (уже численного размазывания, max(h/2, ½·h^⅔·t^⅓)), ведётся одним разрывом — на диаграмме тонкая линия; как только он становится шире, его ведёт сетка.' +
         (hy.untracked ? ` Отдано сетке разрывов: ${hy.untracked}.` : ''),
@@ -1896,7 +1931,7 @@ function renderProfiles() {
     states = Array.from({ length: r.N }, (_, i) => cell(fr, r.N, i));
   }
   PROFILE_ITEMS.forEach(([, fn], k) => {
-    const label = st.hyb ? 'гибрид (ударные волны + сетка)' : st.fronts ? 'метод фронтов' : 'конечные объёмы';
+    const label = st.hyb ? (st.hyb.smoothMethod === 'characteristics' ? 'метод характеристик' : 'гибрид (ударные волны + сетка)') : st.fronts ? 'метод фронтов' : 'конечные объёмы';
     const series: PlotSeries[] = [
       smooth
         ? {

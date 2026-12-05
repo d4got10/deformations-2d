@@ -31,6 +31,8 @@ import { type Vec3, energy1d } from './material1d.ts';
 import { type Pulse, boundaryMotion, tractionInto } from './fv1d.ts';
 import { type Fam, type Segment, type State, boundaryProblem, riemannProblem, trackFronts } from './fronts.ts';
 import { solveLinear } from './newton.ts';
+import { profileAt, solveImpact, type ImpactSolution } from './impact.ts';
+import { traceFace, type AcousticMatrix } from './characteristics.ts';
 
 export interface HybridProblem {
   material: Material;
@@ -53,6 +55,8 @@ export interface HybridProblem {
   untilQuiet?: boolean;
   maxTime?: number;
   maxSteps?: number;
+  /** Характеристическое трассирование в гладких областях (эксперимент). */
+  smoothMethod?: 'fv' | 'characteristics';
 }
 
 /** Кадр: кусочно-линейное решение по узлам; на выделенном фронте два узла с одинаковым x. */
@@ -91,6 +95,12 @@ export interface HybridResult {
   horizonReached?: boolean;
   /** Журнал точных задач и потерь выделения (для разбора решения). */
   log: HybridEvent[];
+  smoothMethod?: 'fv' | 'characteristics';
+  /** Грани, на которых использованы обратные характеристики / запасной консервативный поток. */
+  characteristicFaces?: number;
+  fallbackFaces?: number;
+  /** До какого момента применялся допустимый автомодельный профиль, без сеточного размазывания. */
+  initialAnalyticUntil?: number;
 }
 
 /** Волна, родившаяся в точной задаче. */
@@ -163,7 +173,9 @@ const fromState = (s: State): V4 => [s.F[0], s.F[1], s.v[0], s.v[1]];
 const minmod = (a: number, b: number) => (a * b <= 0 ? 0 : Math.abs(a) < Math.abs(b) ? a : b);
 
 export function solveHybrid(prob: HybridProblem, onProgress?: (fraction: number) => void): HybridResult {
-  if (!prob.untilQuiet) return run(prob, prob.length ?? 1, prob.tEnd, onProgress);
+  // Гладкие волны могут взаимодействовать, даже когда выделенные фронты разошлись.
+  // Для характеристического режима не используем дорогой пробный расчёт вееров разрывами.
+  if (prob.smoothMethod === 'characteristics' || !prob.untilQuiet) return run(prob, prob.length ?? 1, prob.tEnd, onProgress);
   // те же отрезок и время, что у метода фронтов «до затухания» (грубый шаг веера — нужны лишь размеры)
   const fr = trackFronts({ material: prob.material, F0: prob.F0, pulses: prob.pulses, tEnd: prob.tEnd, frames: 2, untilQuiet: true, maxTime: prob.maxTime, fanStep: Math.max(prob.fanStep ?? 0, 1e-3) });
   onProgress?.(0.05);
@@ -175,7 +187,12 @@ export function solveHybrid(prob: HybridProblem, onProgress?: (fraction: number)
 
 function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fraction: number) => void): HybridResult {
   const mat = prob.material;
-  const c = { m: mat };
+  const characteristic = prob.smoothMethod === 'characteristics';
+  let characteristicFaces = 0;
+  let initialExact: ImpactSolution | null = null;
+  let initialAnalyticUntil = 0;
+  let fallbackFaces = 0;
+  const c = { m: mat, continuousFans: characteristic };
   const N = Math.max(8, Math.min(Math.round((prob.cellsPerL ?? 400) * L), prob.maxCells ?? Infinity));
   const h = L / N;
   const cfl = prob.cfl ?? 0.4;
@@ -517,6 +534,8 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
       // встреч конечно и лавины нет, а на сетке разрывы только размазываются — выделяются все.
       if (parents && !uniaxial && !parents.some((q) => q.fam === w.fam && q.dir === Math.sign(w.G)) && str(w) < 0.01 * maxParent) return false;
       if (w.kind === 'shock') return true;
+      // В характеристическом режиме простые волны НИКОГДА не живут как отслеживаемые разрывы.
+      if (characteristic) return false;
       // Веер ведётся одним разрывом, если до конца расчёта он останется уже размазывания сетки, или
       // если к нему примыкает ударная волна того же семейства (составная волна при невыпуклости:
       // соотношения на фронте не порождают веер своего же семейства) — тогда, пока он узкий.
@@ -563,6 +582,22 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
   let untracked = 0;
   /** Новые волны у границы x = 0 из состояния a (впереди) при скорости границы (d, h). */
   const boundaryWaves = (a: V4, d: number, h: number) => {
+    if (characteristic && t === 0 && (d !== 0 || h !== 0)) {
+      // В момент первого воздействия используем напрямую автомодельные уравнения Дудко
+      // (включая интегральную кривую гладкой волны), если решение допустимо.
+      let ex: ReturnType<typeof solveImpact> = null;
+      try { ex = solveImpact({ material: mat, F0: [a[0], 0, a[1]], v0: [a[2], 0, a[3]], bc: { type: 'velocity', d, h }, noWaveCurves: true }); } catch { /* локальный решатель ниже */ }
+      if (ex && !ex.warnings.length && ex.waves.every(w => w.family !== 'neutral')) {
+        initialExact = ex;
+        const seq: Piece[] = [];
+        for (let j = ex.waves.length - 1; j >= 0; j--) {
+          const w = ex.waves[j], z = ex.zones[j];
+          seq.push({ G: 0.5 * (w.xiFront + w.xiBack), behind: { F: [z.F[0], z.F[2]], v: [z.v[0], z.v[2]] }, kind: w.kind === 'fan' ? 'simple' : 'shock', fam: w.family as Fam });
+        }
+        const b = ex.zones.at(-1)!;
+        return buildFronts(0, { F: [b.F[0], b.F[2]], v: [b.v[0], b.v[2]] }, seq);
+      }
+    }
     const res = boundaryProblem(c, toState(a), d, fanStep, h);
     if (!res) {
       warnings.push(`t = ${t.toFixed(4)}: краевая задача не решена`);
@@ -821,6 +856,78 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
   nextFrame = 1;
   handleEventsAt();
 
+  // При постоянной начальной скорости границы волны из одной точки автомодельны.
+  // Если удалось получить допустимое решение (2.34)–(2.42), сохраняем непрерывный
+  // профиль до первого изменения граничной скорости. Затем консервативно переносим
+  // его в движущиеся области и продолжаем характеристическим потоком.
+  const seed = (ex: ImpactSolution) => {
+    const tt = changes.find(x => x > 0) ?? tEnd;
+    if (!(tt > 0) || ex.waves.some(w => w.xiFront * tt >= L) || fronts.some(f => f.kind !== 'shock')) return;
+    const bd = ex.zones.at(-1)!;
+    const speeds = [...new Set([0, ...ex.waves.flatMap(w => [w.xiFront, w.xiBack, ...(w.profile ?? []).map(p => p.xi)])])].sort((a,b) => a-b);
+    const at = (xi: number): V4 => {
+      const q = profileAt(ex, xi);
+      return [q.F[0], q.F[2], q.v[0], q.v[2]];
+    };
+    // Интегрируем кусочно-линейное представление по профилю Дудко внутри ячейки.
+    // Разбиваем только интеграл в местах смены наклона, не вводим разрывы веера.
+    const average = (a: number, b: number): V4 => {
+      if (b <= a) return at(a / tt);
+      const xs = [a, ...speeds.map(c => c * tt).filter(x => x > a && x < b), b];
+      const q: V4 = [0,0,0,0];
+      for (let j=1; j<xs.length; j++) {
+        const w = at((xs[j]+xs[j-1]) / (2*tt));
+        for (let k=0; k<4; k++) q[k] += (xs[j]-xs[j-1]) * w[k] / (b-a);
+      }
+      return q;
+    };
+    // Точные кадры: узлы веера — только точки интерполяции. Ударный фронт — две
+    // записи с одной координатой и состояниями по разные стороны.
+    while (nextFrame < nF && frameTime(nextFrame) <= tt + 1e-13) {
+      const time = frameTime(nextFrame);
+      const xs: number[] = [], W: number[] = [];
+      const push = (xi: number, w: V4) => {
+        xs.push(xi * time); W.push(w[0]-p0,w[1]-s0,w[2],w[3]);
+      };
+      for (const xi of speeds) {
+        const k = ex.waves.findIndex(w => w.kind === 'shock' && w.xiFront === xi);
+        if (k >= 0) {
+          const l = ex.zones[k+1], r = ex.zones[k];
+          push(xi, [l.F[0],l.F[2],l.v[0],l.v[2]]);
+          push(xi, [r.F[0],r.F[2],r.v[0],r.v[2]]);
+        } else push(xi, at(xi));
+      }
+      push(L/time,U0);
+      frames.push({t:time, ub:bd.v[0]*time, ub3:bd.v[2]*time,
+        xs:Float64Array.from(xs),W:Float32Array.from(W),
+        fronts:fronts.map(f => ({x:f.G*time,G:f.G,fam:f.fam,kind:f.kind})) });
+      nextFrame++;
+    }
+    t = tt;
+    ub = bd.v[0] * tt; ub3 = bd.v[2] * tt;
+    work = -(bd.T[0]*bd.v[0] + bd.T[2]*bd.v[2])*tt;
+    shockDiss = ex.waves.reduce((sum,w) => sum+w.dissipation,0)*tt;
+    for (const f of fronts) { f.x = f.G * t; f.px = f.x; f.pt = t; }
+    regions = Array.from({length:fronts.length+1},(_,i) => {
+      const a = leftWall(i), b = rightWall(i);
+      return uniform(a,b,average(a,b));
+    });
+    for (let i=0; i<regions.length; i++) {
+      normalize(i);
+      const r = regions[i], a=leftWall(i), b=rightWall(i);
+      if(r.passive) {
+        const avg = average(a,b);
+        r.Q = avg.map(v => v*(b-a)) as V4;
+        r.wl = i>0 ? [...fronts[i-1].wp] : at(0);
+        r.wr = i<fronts.length ? [...fronts[i].wm] : [...U0];
+      } else for(let j=0; j<r.n; j++) r.U.set(average(r.xs[j],r.xs[j+1]),4*j);
+    }
+    initialAnalyticUntil = tt;
+    onProgress?.(t/tEnd);
+    handleEventsAt();
+  };
+  if (characteristic && initialExact) seed(initialExact);
+
   while (t < tEnd - 1e-13 && steps < maxSteps) {
     // наклоны, скорость звука, активная часть каждой области
     let cmax = 1e-6;
@@ -943,7 +1050,29 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
           fr[k] = P[4 * (j + 1) + k] + S[4 * (j + 1) + k] * (xf - cj1);
         }
         const Ac = acm[i];
-        numFlux(fl, 0, fr, 0, flux, 4 * (j + 1), 0.5 * (Ac[3 * j] + Ac[3 * j + 3]), 0.5 * (Ac[3 * j + 1] + Ac[3 * j + 4]), 0.5 * (Ac[3 * j + 2] + Ac[3 * j + 5]));
+        const A: AcousticMatrix = [0.5 * (Ac[3 * j] + Ac[3 * j + 3]), 0.5 * (Ac[3 * j + 1] + Ac[3 * j + 4]), 0.5 * (Ac[3 * j + 2] + Ac[3 * j + 5])];
+        if (characteristic) {
+          const sample = (k: number, xc: number, offset: number): V4 =>
+            [0, 1, 2, 3].map(q => r.U[4 * k + q] + S[4 * k + q] * (xf + offset - xc)) as V4;
+          // Не линеаризуем на настоящем скачке, не выделенном на сетке, или близко к
+          // направленно-негладкому нулю: там используем проверенный консервативный поток.
+          const a = sample(j, cj, 0), b = sample(j + 1, cj1, 0);
+          const jump = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2], a[3] - b[3]);
+          const scale = Math.max(Math.hypot(a[0], a[1], a[2], a[3]), Math.hypot(b[0], b[1], b[2], b[3]));
+          const minF = Math.min(Math.hypot(a[0], a[1]), Math.hypot(b[0], b[1]));
+          const w = jump <= 0.2 * scale && (minF > 1e-14 || jump === 0)
+            ? traceFace(A, dt / 2, dx => sample(j, cj, dx), dx => sample(j + 1, cj1, dx),
+                xf - r.xs[j], r.xs[j + 2] - xf,
+                q => { const C: AcousticMatrix = [0, 0, 0]; acoustic(q[0], q[1], C, 0); return C; })
+            : null;
+          if (w) {
+            flux.set(exactFlux(w), 4 * (j + 1));
+            characteristicFaces++;
+            continue;
+          }
+          fallbackFaces++;
+        }
+        numFlux(fl, 0, fr, 0, flux, 4 * (j + 1), ...A);
       }
       // левая стенка
       if (i === 0) {
@@ -1092,6 +1221,10 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
     cellsPerL: N / L,
     N,
     log,
+    smoothMethod: prob.smoothMethod ?? 'fv',
+    characteristicFaces,
+    fallbackFaces,
+    initialAnalyticUntil,
   };
 }
 
