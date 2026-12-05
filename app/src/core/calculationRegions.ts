@@ -4,16 +4,21 @@
  */
 import type { AnalyticWave } from './semianalytic.ts';
 import { analyticPosition } from './semianalytic.ts';
-import type { HybridResult } from './hybrid.ts';
+import type { HybridResult, HybridEvent } from './hybrid.ts';
 import type { Segment } from './fronts.ts';
 
 export type RegionKind = 'constant'|'fan'|'numeric';
 export interface FanPatch {wave:AnalyticWave;t0:number;t1:number;x0?:number;x1?:number;x0End?:number;x1End?:number}
 export interface NumericPatch {x0:number;x1:number;t0:number;t1:number;component?:number;x0End?:number;x1End?:number}
+/** Solver representation events; deliberately separate from physical trajectories. */
+export interface CalculationMarker {
+  kind:'transition'|'restructure'|'birth';t:number;x:number;
+  event?:HybridEvent;
+}
 export interface RegionGeometry {
   length:number;end:number;fans:FanPatch[];
   /** Огибающая только для приближения; фактическая область — numericPatches. */
-  numeric:NumericPatch|null;numericPatches:NumericPatch[];fronts:Segment[];
+  numeric:NumericPatch|null;numericPatches:NumericPatch[];fronts:Segment[];markers:CalculationMarker[];
 }
 export interface RegionSlice {x0:number;x1:number;kind:RegionKind}
 export const REGION_NAMES:Record<RegionKind,string>={
@@ -72,7 +77,12 @@ export function calculationRegions(r:HybridResult):RegionGeometry|null{
   const numeric=numericPatches.length?{
     x0:Math.min(...numericPatches.flatMap(n=>[n.x0,n.x0End??n.x0])),x1:Math.max(...numericPatches.flatMap(n=>[n.x1,n.x1End??n.x1])),
     t0:Math.min(...numericPatches.map(n=>n.t0)),t1:Math.max(...numericPatches.map(n=>n.t1))}:null;
-  return {length:r.xView,end,fans,numeric,numericPatches,fronts:r.segments.filter(s=>s.kind==='shock')};
+  const markers:CalculationMarker[]=[];
+  if(a.reason!=='horizon'&&a.until<=end+1e-12)
+    markers.push({kind:'transition',t:a.until,x:a.x});
+  for(const e of r.log)if((e.type==='restructure'||e.type==='birth')&&e.t<=end+1e-12)
+    markers.push({kind:e.type,t:e.t,x:e.x,event:e});
+  return {length:r.xView,end,fans,numeric,numericPatches,fronts:r.segments.filter(s=>s.kind==='shock'),markers};
 }
 export function patchBounds(p:{t0:number;t1:number;x0?:number;x1?:number;x0End?:number;x1End?:number},t:number,L:number):[number,number]{
   const u=Math.max(0,Math.min(1,(t-p.t0)/Math.max(1e-300,p.t1-p.t0)));

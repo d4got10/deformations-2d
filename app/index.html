@@ -34,12 +34,14 @@
             <span class="region-key fan">Автомодельный веер</span>
             <span class="region-key numeric">Локальный численный расчёт</span>
             <span class="region-key shock">Физический разрыв</span>
+            <span class="region-key transition">Переход к численному этапу</span>
+            <span class="region-key solver-event">Перестройка / выделение разрыва</span>
           </div>
           <div class="scene-wrap">
             <canvas id="s-regions" class="regions" aria-label="Диаграмма областей расчёта: время по горизонтали, глубина по вертикали"></canvas>
             <div id="s-region-pick" class="region-pick" hidden></div>
           </div>
-          <p class="hint">Масштаб синхронизирован с основной диаграммой. Нажмите на область, чтобы посмотреть способ решения и перейти к выбранному моменту. Границы численного окна не являются физическими фронтами.</p>
+          <p class="hint">Масштаб синхронизирован с основной диаграммой. Нажмите на область, чтобы посмотреть способ решения и перейти к выбранному моменту. Границы численного окна и служебные отметки решателя показаны только здесь; они не являются физическими фронтами.</p>
           <canvas id="s-region-slice" class="region-slice" aria-label="Разбиение по глубине в выбранный момент времени"></canvas>
           <p id="s-region-summary" class="hint"></p>
         </div>

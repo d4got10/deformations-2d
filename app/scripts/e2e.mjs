@@ -211,6 +211,15 @@ try {
     const rb=await page.locator('#s-regions').boundingBox();
     await page.mouse.click(rb.x+52+(.185/.19)*(rb.width-66),rb.y+rb.height-32-(.11/.235)*(rb.height-48));
     if(!(await page.locator('#s-region-pick').innerText()).includes('Характеристики'))fail('щелчок в численной области не определил метод');
+    // The new calculation marker is selectable on the dedicated diagram only.
+    const marker=await page.evaluate(()=>({t:window.__series.hyb.analytic.until,x:window.__series.hyb.analytic.x}));
+    await page.mouse.click(rb.x+52+(marker.t/.19)*(rb.width-66),rb.y+rb.height-32-(marker.x/.235)*(rb.height-48));
+    if(!(await page.locator('#s-region-pick').innerText()).includes('Переход к численному этапу'))fail('служебная отметка не перемещена на карту областей');
+    await page.locator('#s-xt').scrollIntoViewIfNeeded();
+    const xb=await page.locator('#s-xt').boundingBox();
+    await page.mouse.click(xb.x+52+(marker.t/.19)*(xb.width-66),xb.y+xb.height-34-(marker.x/.235)*(xb.height-60));
+    if(await page.evaluate(()=>window.__series.xtPick?.lines.some(s=>/Переход к численному этапу|Перестройка|Выделение нового разрыва/.test(s))))fail('служебные отметки всё ещё выбираются на основной t–x диаграмме');
+    await page.locator('#s-xt').screenshot({path:`${outDir}/physical-xt-${scheme}.png`});
     await page.locator('#s-regions-panel').screenshot({path:`${outDir}/calculation-regions-${scheme}.png`});
     await page.click('#s-region-focus');
     if(!(await page.evaluate(()=>window.__series.xtWin?.t0>.1)))fail('приближение взаимодействия не сработало');

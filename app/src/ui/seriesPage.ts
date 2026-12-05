@@ -8,11 +8,11 @@ import { type Pulse, type SeriesFrame, type SeriesProblem, type SeriesResult, bo
 import { caseReport, serializeCase, type CaseInput } from '../core/caseReport.ts';
 import { exteriorNodes, windowAt, slabAt } from '../core/interactionWindow.ts';
 import { analyticNodes, analyticWavesAt, analyticPosition } from '../core/semianalytic.ts';
-import { type HybridFrame, type HybridResult, type HybridEvent, hybridStateAt } from '../core/hybrid.ts';
+import { type HybridFrame, type HybridResult, hybridStateAt } from '../core/hybrid.ts';
 import { profileAt, solveImpact } from '../core/impact.ts';
 import { type Material, normalize } from '../core/material.ts';
 import { type Vec3, traction } from '../core/material1d.ts';
-import { calculationRegions, regionAt, numericPatchesAt, regionSlice, frontPositions, REGION_NAMES, type RegionGeometry, type RegionKind } from '../core/calculationRegions.ts';
+import { calculationRegions, regionAt, numericPatchesAt, regionSlice, frontPositions, REGION_NAMES, type RegionGeometry, type RegionKind, type CalculationMarker } from '../core/calculationRegions.ts';
 import { MATERIAL_1, MATERIAL_2, RESEARCH_DEMO, TOPOLOGY_DEMO } from '../core/presets.ts';
 import { fmt, lineChart } from './charts.ts';
 import { type PlotSeries, type SharedX, createProfilePlot } from './profilePlot.ts';
@@ -1573,26 +1573,7 @@ function pickXt(px: number, py: number, x: number, t: number) {
   const toPx = xtToPx;
   let pick = { x, t, lines: [`t c1/L = ${fmt(t, 4)},  x1/L = ${fmt(x, 4)}`, ...stateLines(stateAtXt(x, t))] };
   const segs = segsOf();
-  let change: HybridEvent | undefined;
-  if (st.showFronts && st.hyb?.smoothMethod === 'characteristics') {
-    let best = 10;
-    for (const e of st.hyb.log.filter(e=>e.type==='restructure'||e.type==='birth')) {
-      const [ex,ey] = toPx(e.x,e.t);
-      const dist = Math.hypot(ex-px,ey-py);
-      if (dist<best) { best=dist;change=e; }
-    }
-    if(change) {
-      const w = change.waves ?? [];
-      const relevant = w.filter(q=>q.tracked || q.kind==='simple');
-      pick = {x:change.x,t:change.t,lines:[
-        `${change.type==='birth'?'Выделение нового разрыва':'Перестройка'}: t = ${fmt(change.t,4)}, x = ${fmt(change.x,4)}`,
-        ...(change.reason ? [change.reason] : []),
-        ...relevant.map(q=>`${FAM_NAME[q.fam]}: ${q.kind==='shock'?'ударная':'простая'}, ампл. ${q.strength.toExponential(2)}`),
-        ...(change.verificationFanStep!==undefined ? [`Уточнённый шаг кривой: ${change.verificationFanStep.toExponential(2)}`] : []),
-      ]};
-    }
-  }
-  if (!change && segs.length && st.showFronts) {
+  if (segs.length && st.showFronts) {
     // 1) события — начала отрезков фронтов (рождение на границе, встреча, отражение)
     const maxStr = Math.max(...segs.map((sg) => sg.strength), 1e-30);
     const visible = (sg: Segment) => st.weakFronts || sg.strength / maxStr >= 1e-4;
@@ -1808,30 +1789,6 @@ function drawXt() {
     }
     ctx.setLineDash([]);
     ctx.globalAlpha = 1;
-    if (st.hyb?.smoothMethod==='characteristics') {
-      ctx.lineWidth=1.4;
-      ctx.strokeStyle=css('--accent');
-      ctx.fillStyle=css('--panel');
-      if(st.hyb.analytic && st.hyb.analytic.reason!=='horizon'){
-        const a=st.hyb.analytic;const xx=T(a.until),yy=Xv(a.x);
-        ctx.setLineDash([4,4]);ctx.beginPath();ctx.moveTo(xx,m.t);ctx.lineTo(xx,h-m.b);ctx.stroke();ctx.setLineDash([]);
-        ctx.beginPath();ctx.arc(xx,yy,4,0,2*Math.PI);ctx.fill();ctx.stroke();
-        const win=st.hyb.interactionWindow;
-        if(win||st.hyb.dynamicWindows?.length){
-          ctx.setLineDash([3,3]);
-          const g=getRegionGeometry();
-          if(g)drawWindowContours(ctx,g,T,Xv);
-          ctx.setLineDash([]);
-        }
-      }
-      for (const e of st.hyb.log.filter(e=>e.type==='restructure'||e.type==='birth')) {
-        const xx=T(e.t), yy=Xv(e.x);
-        ctx.beginPath();
-        ctx.moveTo(xx,yy-4);ctx.lineTo(xx+4,yy);
-        ctx.lineTo(xx,yy+4);ctx.lineTo(xx-4,yy);ctx.closePath();
-        ctx.fill();ctx.stroke();
-      }
-    }
     ctx.restore();
   }
   ctx.save();
@@ -1903,7 +1860,7 @@ function drawXt() {
 
 // Геометрия берётся исключительно из результата решателя, а не из растра деформаций.
 let regionCache:{result:HybridResult;geometry:RegionGeometry}|null=null;
-let regionPick:{t:number;x:number}|null=null;
+let regionPick:{t:number;x:number;marker?:CalculationMarker}|null=null;
 let regionPlotGeom:{l:number;r:number;t:number;b:number;w:number;h:number}|null=null;
 function getRegionGeometry(){
   if(!st.hyb?.analytic||!(st.tEnd>0)){regionCache=null;regionPick=null;return null;}
@@ -1987,6 +1944,19 @@ function drawCalculationRegions(){
   for(const f of g.fronts){
     ctx.beginPath();ctx.moveTo(T(f.t0),X(f.x0));ctx.lineTo(T(f.t1),X(f.x1));ctx.stroke();
   }
+  // Служебные отметки решателя существуют только на карте представлений.
+  ctx.lineWidth=1.4;ctx.strokeStyle=css('--accent');ctx.fillStyle=css('--panel');
+  for(const marker of g.markers){
+    const xx=T(marker.t),yy=X(marker.x);
+    if(marker.kind==='transition'){
+      ctx.setLineDash([4,4]);ctx.beginPath();ctx.moveTo(xx,m.t);ctx.lineTo(xx,h-m.b);ctx.stroke();ctx.setLineDash([]);
+      ctx.beginPath();ctx.arc(xx,yy,4,0,2*Math.PI);
+    }else{
+      ctx.beginPath();ctx.moveTo(xx,yy-4);ctx.lineTo(xx+4,yy);
+      ctx.lineTo(xx,yy+4);ctx.lineTo(xx-4,yy);ctx.closePath();
+    }
+    ctx.fill();ctx.stroke();
+  }
   ctx.strokeStyle=css('--text');ctx.lineWidth=1.4;ctx.setLineDash([3,3]);
   ctx.beginPath();ctx.moveTo(T(st.t),m.t);ctx.lineTo(T(st.t),h-m.b);ctx.stroke();ctx.setLineDash([]);
   if(regionPick){
@@ -2006,7 +1976,16 @@ function drawCalculationRegions(){
   pick.hidden=!regionPick;
   if(regionPick){
     const p=regionPick,near=frontPositions(g,p.t).some(x=>Math.abs(x-p.x)<(win.x1-win.x0)*4/ph);
-    pick.textContent=`t = ${fmt(p.t,4)}, x = ${fmt(p.x,4)} · ${near?'Физический разрыв — условия Ранкина–Гюгонио':REGION_NAMES[regionAt(g,p.t,p.x)]}`;
+    if(p.marker){
+      const e=p.marker.event;
+      const title=p.marker.kind==='transition'?'Переход к численному этапу':p.marker.kind==='birth'?'Выделение нового разрыва':'Перестройка волновой структуры';
+      pick.textContent=[
+        `${title}: t = ${fmt(p.t,4)}, x = ${fmt(p.x,4)}`,
+        ...(e?.reason?[e.reason]:[]),
+        ...(e?.waves??[]).filter(q=>q.tracked||q.kind==='simple').map(q=>`${FAM_NAME[q.fam]}: ${q.kind==='shock'?'ударная':'простая'}, ампл. ${q.strength.toExponential(2)}`),
+        ...(e?.verificationFanStep!==undefined?[`Уточнённый шаг кривой: ${e.verificationFanStep.toExponential(2)}`]:[])
+      ].join('\n');
+    }else pick.textContent=`t = ${fmt(p.t,4)}, x = ${fmt(p.x,4)} · ${near?'Физический разрыв — условия Ранкина–Гюгонио':REGION_NAMES[regionAt(g,p.t,p.x)]}`;
   }
   // Горизонтальное сечение: тот же момент времени, координата x слева направо.
   const slice=regionSlice(g,Math.max(0,Math.min(g.end,st.t)));
@@ -2045,8 +2024,14 @@ function setupRegionPick(){
     const b=cv.getBoundingClientRect(),win=xtWindow();
     const fx=(e.clientX-b.left-m.l)/(m.w-m.l-m.r),fy=(m.h-m.b-(e.clientY-b.top))/(m.h-m.t-m.b);
     if(fx<0||fx>1||fy<0||fy>1)return;
-    const t=win.t0+fx*(win.t1-win.t0),x=win.x0+fy*(win.x1-win.x0);
-    regionPick={t,x};st.xtPick=null;st.t=t;st.playing=false;syncPlay();drawAll();
+    let t=win.t0+fx*(win.t1-win.t0),x=win.x0+fy*(win.x1-win.x0);
+    let marker:CalculationMarker|undefined,best=9;
+    for(const q of g.markers){
+      const distance=Math.hypot((q.t-t)/(win.t1-win.t0)*(m.w-m.l-m.r),(q.x-x)/(win.x1-win.x0)*(m.h-m.t-m.b));
+      if(distance<best){best=distance;marker=q;}
+    }
+    if(marker){t=marker.t;x=marker.x;}
+    regionPick={t,x,marker};st.xtPick=null;st.t=t;st.playing=false;syncPlay();drawAll();
   });
 }
 function setup(canvas: HTMLCanvasElement) {

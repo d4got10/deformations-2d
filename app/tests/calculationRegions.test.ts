@@ -64,6 +64,20 @@ describe('Демонстрационный шаблон и расчётные о
     expect(regionAt(g,.25,.35)).toBe('numeric');
     expect(regionAt(g,.25,.75)).toBe('constant');
   });
+  it('служебные отметки перехода и перестройки отделены от физических траекторий',()=>{
+    const a=result.analytic!,t=a.until+1e-4;
+    const synthetic={...result,log:[...result.log,
+      {type:'restructure' as const,t,x:.1,reason:'Проверка ветви'},
+      {type:'birth' as const,t:t+1e-4,x:.12},
+      {type:'collision' as const,t,x:.13}]};
+    const g=calculationRegions(synthetic)!;
+    expect(g.markers[0]).toEqual({kind:'transition',t:a.until,x:a.x});
+    expect(g.markers.some(m=>m.kind==='restructure'&&m.event?.reason==='Проверка ветви')).toBe(true);
+    expect(g.markers.some(m=>m.kind==='birth'&&m.x===.12)).toBe(true);
+    expect(g.markers.some(m=>m.x===.13)).toBe(false);
+    expect(g.fronts).toEqual(result.segments.filter(s=>s.kind==='shock'));
+    expect(calculationRegions({...result,analytic:{...a,reason:'horizon'},log:[]})!.markers).toHaveLength(0);
+  });
   it('при глобальном переходе не подписывает сеточные веера как аналитические',()=>{
     const g=calculationRegions({...result,dynamicWindows:undefined,interactionWindow:undefined})!;
     expect(g.numeric?.x0).toBe(0);expect(g.numeric?.x1).toBe(result.xView);
