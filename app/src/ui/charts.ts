@@ -1,4 +1,4 @@
-/** Простые SVG-графики без внешних библиотек: ступенчатые диаграммы по ξ и кривые θ(параметр). */
+/** Простые SVG-графики без внешних библиотек: профили по ξ и кривые зависимостей. */
 
 const NS = 'http://www.w3.org/2000/svg';
 
@@ -40,62 +40,6 @@ export function fmt(v: number, digits = 4): string {
   const a = Math.abs(v);
   if (a >= 1e-3 && a < 1e4) return v.toFixed(Math.max(0, digits - Math.floor(Math.log10(a)) - 1));
   return v.toExponential(2);
-}
-
-/**
- * Ступенчатая диаграмма величины по зонам II | I | 0 вдоль ξ, как на рис. 21.
- * values — [зона 0, зона I, зона II].
- */
-export function stepChart(title: string, values: [number, number, number], xi1: number, xi2: number, color: string): HTMLElement {
-  const W = 260;
-  const H = 120;
-  const m = { l: 58, r: 10, t: 20, b: 18 };
-  const box = document.createElement('div');
-  box.className = 'chart';
-  const svg = el('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': title }, box);
-  el('text', { x: 6, y: 13, class: 'title' }, svg).textContent = title;
-  const xmax = xi1 * 1.45;
-  let ymin = Math.min(...values, 0);
-  let ymax = Math.max(...values, 0);
-  const pad = (ymax - ymin || Math.abs(ymax) || 1) * 0.15;
-  ymin -= pad;
-  ymax += pad;
-  const X = (x: number) => m.l + (x / xmax) * (W - m.l - m.r);
-  const Y = (y: number) => m.t + ((ymax - y) / (ymax - ymin)) * (H - m.t - m.b);
-  const ticksY = niceTicks(ymin, ymax, 3);
-  for (const t of ticksY) {
-    el('line', { x1: m.l - 3, x2: m.l, y1: Y(t), y2: Y(t), class: 'axis' }, svg);
-    el('text', { x: m.l - 5, y: Y(t) + 3.5, 'text-anchor': 'end' }, svg).textContent = tickLabel(t, ticksY);
-  }
-  el('line', { x1: m.l, x2: m.l, y1: m.t, y2: H - m.b, class: 'axis' }, svg);
-  el('line', { x1: m.l, x2: W - m.r, y1: Y(0), y2: Y(0), class: 'zero' }, svg);
-  for (const [x, lab] of [
-    [xi2, 'Σ2'],
-    [xi1, 'Σ1'],
-  ] as const) {
-    el('line', { x1: X(x), x2: X(x), y1: m.t, y2: H - m.b, class: 'zero' }, svg);
-    el('text', { x: X(x), y: H - 5, 'text-anchor': 'middle' }, svg).textContent = lab;
-  }
-  const segs: [number, number, number][] = [
-    [0, xi2, values[2]],
-    [xi2, xi1, values[1]],
-    [xi1, xmax, values[0]],
-  ];
-  let d = '';
-  segs.forEach(([a, b, v], i) => {
-    d += `${i === 0 ? 'M' : 'L'}${X(a)},${Y(v)} L${X(b)},${Y(v)} `;
-  });
-  el('path', { d, fill: 'none', stroke: color, 'stroke-width': 2 }, svg);
-  const zoneMid: [number, string, number][] = [
-    [xi2 / 2, 'II', values[2]],
-    [(xi1 + xi2) / 2, 'I', values[1]],
-    [(xi1 + xmax) / 2, '0', values[0]],
-  ];
-  for (const [x, , v] of zoneMid) {
-    const above = Y(v) > (m.t + H - m.b) / 2;
-    el('text', { x: X(x), y: Y(v) + (above ? -4 : 12), 'text-anchor': 'middle' }, svg).textContent = fmt(v, 3);
-  }
-  return box;
 }
 
 export interface Series {

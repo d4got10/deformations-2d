@@ -179,11 +179,6 @@ button.primary {
   border-radius: 10px;
   overflow: hidden;
 }
-canvas#scene {
-  display: block;
-  width: 100%;
-  height: min(62vh, 560px);
-}
 .legend {
   position: absolute;
   right: 10px;
@@ -207,19 +202,16 @@ canvas#scene {
   vertical-align: -2px;
   border: 1px solid var(--border);
 }
-#status .msg,
 #i-status .msg {
   margin: 10px 0 0;
   padding: 8px 10px;
   border-radius: 8px;
   font-size: 13px;
 }
-#status .warn,
 #i-status .warn {
   background: var(--warn-bg);
   color: var(--warn-text);
 }
-#status .err,
 #i-status .err {
   background: var(--err-bg);
   color: var(--err-text);
@@ -402,61 +394,6 @@ canvas.tall {
   min-width: 0;
 }
 
-/* 3D-вид */
-.view-toggle {
-  position: absolute;
-  bottom: 8px;
-  left: 8px;
-  z-index: 2;
-  margin: 0;
-  background: var(--panel);
-  padding: 3px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-.view-toggle button {
-  flex: none;
-  padding: 3px 10px;
-}
-.view3d {
-  position: relative;
-  width: 100%;
-  height: min(70vh, 600px);
-  overflow: hidden;
-  touch-action: none;
-}
-.view3d canvas {
-  display: block;
-  position: absolute;
-  inset: 0;
-}
-.view3d[hidden],
-canvas[hidden] {
-  display: none;
-}
-.overlay3d {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  font: 600 12px system-ui, sans-serif;
-}
-.label3d {
-  position: absolute;
-  left: 0;
-  top: 0;
-  white-space: nowrap;
-  padding: 0 2px;
-  text-shadow: 0 0 3px var(--panel), 0 0 3px var(--panel);
-}
-.caption3d {
-  position: absolute;
-  left: 10px;
-  top: 8px;
-  right: 10px;
-  color: var(--muted);
-  font-weight: 400;
-}
-
 /* Серия ударов */
 canvas.strip {
   display: block;
@@ -529,9 +466,6 @@ canvas.xt {
   .two-col {
     grid-template-columns: minmax(0, 1fr);
   }
-}
-.view3d.series3d {
-  height: min(60vh, 480px);
 }
 
 [hidden] {
@@ -627,8 +561,7 @@ canvas.xt {
     transform: rotate(360deg);
   }
 }
-#page-series section.busy canvas,
-#page-series section.busy #s-3d {
+#page-series section.busy canvas {
   opacity: 0.45;
   transition: opacity 0.2s;
 }

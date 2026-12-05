@@ -1,6 +1,6 @@
 /**
  * Сквозная проверка интерфейса: собирает приложение, открывает в Chromium,
- * проверяет отсутствие ошибок в консоли, совпадение показанных углов с расчётным ядром
+ * проверяет отсутствие ошибок в консоли, совпадение показанных скоростей волн с расчётным ядром
  * и делает скриншоты. Запуск: npm run build && npm run e2e [папка_для_скриншотов]
  */
 import { spawn } from 'node:child_process';
@@ -65,26 +65,7 @@ try {
     await page.dispatchEvent('#i-in-tau', 'change');
     await page.waitForTimeout(300);
     await page.screenshot({ path: `${outDir}/ch2-oblique-${scheme}.png`, fullPage: false });
-    // 3D-вид: холст WebGL появился и что-то нарисовал
-    await page.click('#i-view-3d');
-    await page.waitForSelector('#i-3d canvas');
-    await page.waitForTimeout(700);
-    const colors = await page.evaluate(() => {
-      const c = document.querySelector('#i-3d canvas');
-      const tmp = document.createElement('canvas');
-      tmp.width = 120;
-      tmp.height = 80;
-      const ctx = tmp.getContext('2d');
-      ctx.drawImage(c, 0, 0, 120, 80);
-      const d = ctx.getImageData(0, 0, 120, 80).data;
-      const set = new Set();
-      for (let i = 0; i < d.length; i += 4) set.add((d[i] >> 4) * 256 + (d[i + 1] >> 4) * 16 + (d[i + 2] >> 4));
-      return { n: set.size, h: c.clientHeight };
-    });
-    if (colors.n < 12) fail(`3D-вид почти пустой: ${colors.n} цветов`);
-    if (colors.h < 250) fail(`3D-холст слишком низкий: ${colors.h}px`);
-    await page.screenshot({ path: `${outDir}/ch2-3d-${scheme}.png`, fullPage: false });
-    await page.click('#i-view-2d');
+    if (!(await page.locator('#i-scene').isVisible())) fail('2D-сечение одиночного удара не видно');
     // переключение типа удара
     await page.click('#i-bc-velocity');
     await page.waitForTimeout(300);
@@ -223,70 +204,23 @@ try {
     }
     await page.selectOption('#s-field', 's');
     await page.screenshot({ path: `${outDir}/series-${scheme}.png`, fullPage: true });
-    // 3D-вид серии: отдельный экземпляр, 2D-холст скрыт
-    await page.click('#s-view-3d');
-    await page.waitForSelector('#s-3d canvas');
-    await page.waitForTimeout(700);
-    const s3 = await page.evaluate(() => {
-      const c = document.querySelector('#s-3d canvas');
-      const tmp = document.createElement('canvas');
-      tmp.width = 120;
-      tmp.height = 80;
-      const ctx = tmp.getContext('2d');
-      ctx.drawImage(c, 0, 0, 120, 80);
-      const d = ctx.getImageData(0, 0, 120, 80).data;
-      const set = new Set();
-      for (let i = 0; i < d.length; i += 4) set.add((d[i] >> 4) * 256 + (d[i + 1] >> 4) * 16 + (d[i + 2] >> 4));
-      return { n: set.size, strip: document.getElementById('s-scene').offsetParent !== null };
-    });
-    if (s3.n < 12) fail(`3D серии почти пустой: ${s3.n}`);
-    if (s3.strip) fail('2D-полоса не скрыта в режиме 3D');
-    await page.screenshot({ path: `${outDir}/series-3d-${scheme}.png`, fullPage: false });
-    await page.click('#s-view-2d');
+    if (!(await page.locator('#s-scene').isVisible())) fail('2D-сечение серии не видно');
 
-    // ---------- §3.2 ----------
-    await page.click('#tab-load');
-    await page.waitForFunction(() => window.__app?.solution);
-    const th = await page.evaluate(() => window.__app.solution.fronts.map((f) => f.thetaDeg));
-    if (Math.abs(th[0] - 36.366) > 0.01 || Math.abs(th[1] - 19.49) > 0.01) fail(`углы материала 1: ${th}`);
-    const rows = await page.locator('#results table').first().locator('tbody tr').count();
-    if (rows !== 2) fail(`таблица фронтов: ${rows} строк`);
-    const charts = await page.locator('#steps .chart').count();
-    if (charts !== 7) fail(`ступенчатых графиков: ${charts}`);
-    await page.waitForSelector('#sweep svg polyline');
-    await page.screenshot({ path: `${outDir}/material1-${scheme}.png`, fullPage: true });
-
-    // Материал 2 + раскраска по σ22 (приращение)
-    await page.selectOption('#preset', { index: 1 });
-    await page.selectOption('#field', 's22');
-    await page.check('#chk-delta');
-    await page.waitForTimeout(300);
-    const th2 = await page.evaluate(() => window.__app.solution.fronts.map((f) => f.thetaDeg));
-    if (Math.abs(th2[0] - 38.554) > 0.01) fail(`углы материала 2: ${th2}`);
-    const warn = await page.locator('#status .warn').count();
-    if (warn < 1) fail('для материала 2 должно быть предупреждение о (3.30) на Σ2');
-    await page.screenshot({ path: `${outDir}/material2-s22-${scheme}.png`, fullPage: false });
-
-    // Ползунок M и недопустимая область
-    await page.fill('#in-M', '1.2');
-    await page.dispatchEvent('#in-M', 'change');
-    await page.waitForTimeout(300);
-    const M = await page.evaluate(() => window.__app.problem.M);
-    if (M !== 1.2) fail(`M не обновилось: ${M}`);
-    await page.fill('#in-M', '0.9');
-    await page.dispatchEvent('#in-M', 'change');
-    await page.waitForTimeout(200);
-    const err = await page.locator('#status .err').count();
-    if (err !== 1) fail('при M < 1 должно быть сообщение об ошибке');
-    await page.fill('#in-M', '1.7');
-    await page.dispatchEvent('#in-M', 'change');
+    // В приложении остались ровно две расчётные вкладки и только 2D-сечения.
+    const tabs = await page.locator('[role=tab]').evaluateAll((els) => els.map((el) => el.dataset.page));
+    if (tabs.join(',') !== 'impact,series') fail(`лишние вкладки: ${tabs}`);
+    if (await page.locator('#page-load, #i-view-3d, #s-view-3d, #i-3d, #s-3d').count()) fail('обнаружен удалённый интерфейс');
 
     // Мобильная ширина: нет горизонтальной прокрутки страницы
     await page.setViewportSize({ width: 390, height: 900 });
     await page.waitForTimeout(200);
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-    if (overflow > 1) fail(`горизонтальная прокрутка на телефоне: ${overflow}px`);
-    await page.screenshot({ path: `${outDir}/mobile-${scheme}.png`, fullPage: false });
+    for (const tab of ['impact', 'series']) {
+      await page.click(`#tab-${tab}`);
+      await page.waitForTimeout(200);
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      if (overflow > 1) fail(`горизонтальная прокрутка на телефоне (${tab}): ${overflow}px`);
+      await page.screenshot({ path: `${outDir}/mobile-${tab}-${scheme}.png`, fullPage: false });
+    }
     await page.close();
   }
 } finally {
