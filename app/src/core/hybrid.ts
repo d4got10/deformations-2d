@@ -142,6 +142,8 @@ export interface HybridEvent {
   incoming?: { fam: Fam; dir: number; kind: 'shock' | 'simple'; G: number; strength: number; L?: State; R?: State; sonic?: -1 | 1 }[];
   waves?: HybridWave[];
   reason?: string;
+  /** Шаг повторного расчёта перед переходом конечного скачка в гладкое решение. */
+  verificationFanStep?: number;
 }
 
 type V4 = [number, number, number, number];
@@ -779,9 +781,20 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
   // означает, что интегральное содержимое сетки не меняется в момент события.
   const restructure = (i: number, left: State, right: State, reason: string): boolean => {
     const old = fronts[i];
-    const rp = riemannProblem(c,left,right,fanStep);
+    let rp = riemannProblem(c,left,right,fanStep);
     if (!rp) return false;
-    const b = buildFronts(old.x,left,riemannSequence(rp,right));
+    let b = buildFronts(old.x,left,riemannSequence(rp,right));
+    let verificationFanStep: number | undefined;
+    if (!b.nf.length && strengthF(old) >= trackTol) {
+      // Переход в гладкую волну меняет топологию расчётной области.
+      // Не принимать его на одном грубом приближении интегральной кривой:
+      // повторно решаем задачу с не менее чем 64 шагами по амплитуде.
+      // Если уточнение не сошлось, сохраняем исходный фронт и останавливаемся.
+      verificationFanStep = Math.min(fanStep, strengthF(old)/64);
+      rp = riemannProblem(c,left,right,verificationFanStep);
+      if (!rp) return false;
+      b = buildFronts(old.x,left,riemannSequence(rp,right));
+    }
     const k = b.nf.length;
     // Повтор той же схемы фронта не является изменением структуры.
     if (k===1 && b.nf[0].m===old.m && b.nf[0].sonic===old.sonic) return false;
@@ -791,7 +804,7 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
       const {D,tolerance}=dissipation(f.wm,f.wp,f.G);
       if (!(residual<=1e-11 && D>=-tolerance)) return false;
     }
-    log.push({t,x:old.x,type:'restructure',left,right,incoming:[inc(old)],waves:b.waves,reason});
+    log.push({t,x:old.x,type:'restructure',left,right,incoming:[inc(old)],waves:b.waves,reason,verificationFanStep});
     events++;
     if(!k) { mergeAt(i); return true; }
     closeSeg(old);

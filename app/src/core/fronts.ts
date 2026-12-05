@@ -261,7 +261,10 @@ function continuousFan(c: Ctx, a: State, f: Fam, dir: 1 | -1, eps: number, n: nu
   let cur = a;
   let orientation = r0;
   const pieces: WaveOut['pieces'] = [];
-  const step = eps / Math.max(1, n);
+  // Даже при амплитуде меньше fanStep проверяем внутренние точки:
+  // одного шага RK4 недостаточно для распознавания минимума скорости.
+  const count = Math.max(16, n);
+  const step = eps / count;
   const tangent = (F: V2, ref: V2) => {
     if (Math.hypot(...F) < 1e-12) return null;
     const e = eig(c, F), k = fi(f);
@@ -276,7 +279,7 @@ function continuousFan(c: Ctx, a: State, f: Fam, dir: 1 | -1, eps: number, n: nu
   if (!first) return null;
   let previousSpeed = first.c;
   const initialSpeed = first.c;
-  for (let j = 0; j < Math.max(1, n); j++) {
+  for (let j = 0; j < count; j++) {
     const k1 = tangent(cur.F, orientation);
     if (!k1) return null;
     const k2 = tangent(shift(cur.F, k1.r, step / 2), k1.r);

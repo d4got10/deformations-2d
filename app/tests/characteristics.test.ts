@@ -185,7 +185,8 @@ describe('Метод характеристик с выделением удар
       expect(r.untracked).toBe(0);
       expect(r.events).toBeLessThan(100);
       expect(r.log.some(e=>e.type==='boundary'&&e.t===0.08&&e.waves?.some(w=>w.kind==='shock'&&w.sonic===1))).toBe(true);
-      expect(r.log.some(e=>e.type==='restructure'&&e.waves?.some(w=>w.kind==='simple')&&e.waves.every(w=>w.kind==='simple'||w.strength<1e-9))).toBe(true);
+      const transitions=r.log.filter(e=>e.type==='restructure'&&e.waves?.every(w=>!w.tracked));
+      expect(transitions.every(e=>e.verificationFanStep!==undefined&&e.verificationFanStep>0)).toBe(true);
       expect(r.log.flatMap(e=>e.waves??[]).filter(w=>w.kind==='shock'&&w.strength>=1e-9).every(w=>w.tracked)).toBe(true);
       expect(r.frames.every(f=>f.W.every(Number.isFinite))).toBe(true);
       expect(r.segments.every(seg=>seg.kind==='shock')).toBe(true);
@@ -202,4 +203,28 @@ describe('Метод характеристик с выделением удар
     expect(rel(fine)).toBeLessThan(rel(coarse));
     expect(rel(fine)).toBeLessThan(0.04);
   },60000);
+  it('невыпуклая интегральная кривая: исходный локальный сбой не превращает конечный скачок целиком в веер', () => {
+    // Следы отвергнутого RH-корня из отчёта 2026-12-05, t=0.2714289028154285.
+    const left: State={F:[-4.763125593825056e-6,-9.155278612340424e-5],v:[6.293253795489722e-6,5.8440278356625425e-5]};
+    const right: State={F:[-1.5155955016297241e-5,-9.346747893070963e-5],v:[1.6792911882905582e-5,6.0374652433399246e-5]};
+    const check=(step:number)=>{
+      const rp=riemannProblem({m:material,continuousFans:true},left,right,step)!;
+      expect(rp).not.toBeNull();
+      expect(rp.RF.pieces.some(w=>w.kind==='simple')).toBe(true);
+      const k=rp.RF.pieces.findIndex(w=>w.kind==='shock');
+      expect(k).toBeGreaterThan(0);
+      const w=rp.RF.pieces[k], a=rp.RF.pieces[k-1].behind, b=w.behind;
+      const amp=Math.hypot(a.F[0]-b.F[0],a.F[1]-b.F[1]);
+      expect(amp).toBeGreaterThan(7e-6);
+      const F1:Vec3=[b.F[0],0,b.F[1]],F2:Vec3=[a.F[0],0,a.F[1]],T1=traction(material,F1),T2=traction(material,F2);
+      expect(Math.hypot(T2[0]-T1[0]-w.G**2*(F2[0]-F1[0]),T2[2]-T1[2]-w.G**2*(F2[2]-F1[2]))).toBeLessThan(1e-11);
+      const work=0.5*((T1[0]+T2[0])*(F2[0]-F1[0])+(T1[2]+T2[2])*(F2[2]-F1[2]));
+      expect(w.G*(energy1d(material,F2)-energy1d(material,F1)-work)).toBeGreaterThan(0);
+      expect(Math.hypot(...rp.LS.behind.F.map((v,i)=>v-rp.RS.behind.F[i]),...rp.LS.behind.v.map((v,i)=>v-rp.RS.behind.v[i]))).toBeLessThan(1e-11);
+      return {amp,G:w.G};
+    };
+    const a=check(0.00025),b=check(1e-7);
+    expect(Math.abs(a.amp-b.amp)).toBeLessThan(1e-9);
+    expect(Math.abs(a.G-b.G)).toBeLessThan(1e-8);
+  },30000);
 });

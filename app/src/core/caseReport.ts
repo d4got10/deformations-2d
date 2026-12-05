@@ -4,7 +4,7 @@ import type { FrontsResult } from './fronts.ts';
 import type { SeriesResult } from './fv1d.ts';
 
 export const CASE_REPORT_VERSION = 1;
-export const SOLVER_REVISION = 'characteristics-compound-3';
+export const SOLVER_REVISION = 'characteristics-fancheck-4';
 
 export interface CaseInput {
   method: 'characteristics' | 'fronts' | 'hybrid' | 'fv';

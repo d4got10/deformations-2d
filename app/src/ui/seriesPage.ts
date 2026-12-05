@@ -6,7 +6,7 @@
 import { type FrontsFrame, type FrontsResult, type Segment, stateAt } from '../core/fronts.ts';
 import { type Pulse, type SeriesFrame, type SeriesProblem, type SeriesResult, boundaryMotion, cell } from '../core/fv1d.ts';
 import { caseReport, serializeCase, type CaseInput } from '../core/caseReport.ts';
-import { type HybridFrame, type HybridResult, hybridStateAt } from '../core/hybrid.ts';
+import { type HybridFrame, type HybridResult, type HybridEvent, hybridStateAt } from '../core/hybrid.ts';
 import { profileAt, solveImpact } from '../core/impact.ts';
 import { type Material, normalize } from '../core/material.ts';
 import { type Vec3, traction } from '../core/material1d.ts';
@@ -131,7 +131,7 @@ const st = {
   hyb: null as HybridResult | null,
   showFronts: true,
   /** Рисовать и слабые фронты (отражения при встречах), с яркостью по логарифму скачка. */
-  weakFronts: false,
+  weakFronts: true, // в основном характеристическом режиме показываем даже слабые физические фронты
   fronts: null as FrontsResult | null,
   ms: 0,
   computing: 0,
@@ -261,6 +261,9 @@ function buildControls() {
   msel.value = st.method;
   msel.addEventListener('change', () => {
     st.method = msel.value as typeof st.method;
+    st.weakFronts = st.method === 'characteristics';
+    const weak = $('s-weak-fronts') as HTMLInputElement;
+    if (weak) weak.checked = st.weakFronts;
     updateMethodControls();
     schedule();
   });
@@ -1442,7 +1445,26 @@ function pickXt(px: number, py: number, x: number, t: number) {
   const toPx = xtToPx;
   let pick = { x, t, lines: [`t c1/L = ${fmt(t, 4)},  x1/L = ${fmt(x, 4)}`, ...stateLines(stateAtXt(x, t))] };
   const segs = segsOf();
-  if (segs.length && st.showFronts) {
+  let change: HybridEvent | undefined;
+  if (st.showFronts && st.hyb?.smoothMethod === 'characteristics') {
+    let best = 10;
+    for (const e of st.hyb.log.filter(e=>e.type==='restructure')) {
+      const [ex,ey] = toPx(e.x,e.t);
+      const dist = Math.hypot(ex-px,ey-py);
+      if (dist<best) { best=dist;change=e; }
+    }
+    if(change) {
+      const w = change.waves ?? [];
+      const relevant = w.filter(q=>q.tracked || q.kind==='simple');
+      pick = {x:change.x,t:change.t,lines:[
+        `Перестройка: t = ${fmt(change.t,4)}, x = ${fmt(change.x,4)}`,
+        ...(change.reason ? [change.reason] : []),
+        ...relevant.map(q=>`${FAM_NAME[q.fam]}: ${q.kind==='shock'?'ударная':'простая'}, ампл. ${q.strength.toExponential(2)}`),
+        ...(change.verificationFanStep!==undefined ? [`Уточнённый шаг кривой: ${change.verificationFanStep.toExponential(2)}`] : []),
+      ]};
+    }
+  }
+  if (!change && segs.length && st.showFronts) {
     // 1) события — начала отрезков фронтов (рождение на границе, встреча, отражение)
     const maxStr = Math.max(...segs.map((sg) => sg.strength), 1e-30);
     const visible = (sg: Segment) => st.weakFronts || sg.strength / maxStr >= 1e-4;
@@ -1644,7 +1666,7 @@ function drawXt() {
       if (st.weakFronts) {
         // логарифмическая шкала: от 1e-7 до 1 относительно сильнейшего фронта
         const lg = Math.max(0, Math.min(1, (Math.log10(rel) + 7) / 7));
-        ctx.globalAlpha = 0.15 + 0.85 * lg;
+        ctx.globalAlpha = st.hyb?.smoothMethod==='characteristics' ? 0.5+0.5*lg : 0.15+0.85*lg;
         ctx.lineWidth = 0.6 + 1.6 * lg;
         ctx.setLineDash(sg.x1 < sg.x0 ? [3, 2] : []); // фронты, бегущие к границе, — штрихом
       } else {
@@ -1658,6 +1680,18 @@ function drawXt() {
     }
     ctx.setLineDash([]);
     ctx.globalAlpha = 1;
+    if (st.hyb?.smoothMethod==='characteristics') {
+      ctx.lineWidth=1.4;
+      ctx.strokeStyle=css('--accent');
+      ctx.fillStyle=css('--panel');
+      for (const e of st.hyb.log.filter(e=>e.type==='restructure')) {
+        const xx=T(e.t), yy=Xv(e.x);
+        ctx.beginPath();
+        ctx.moveTo(xx,yy-4);ctx.lineTo(xx+4,yy);
+        ctx.lineTo(xx,yy+4);ctx.lineTo(xx-4,yy);ctx.closePath();
+        ctx.fill();ctx.stroke();
+      }
+    }
     ctx.restore();
   }
   ctx.save();
