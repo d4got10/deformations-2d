@@ -300,11 +300,76 @@ function continuousFan(c: Ctx, a: State, f: Fam, dir: 1 | -1, eps: number, n: nu
   return { pieces, behind: cur };
 }
 
+/**
+ * Простая волна перед ударной (в порядке от невозмущённого состояния к тылу).
+ * При прохождении через минимум скорости свободная интегральная кривая перестаёт
+ * быть монотонной. Укорачиваем веер до точки, в которой скорость ударной
+ * адиабаты оставшейся амплитуды равна скорости характеристики ВПЕРЕДИ скачка.
+ * В отличие от склеивания слабых разрывов, оба условия выполняются одновременно.
+ */
+function fanThenShock(c: Ctx, a: State, f: Fam, dir: 1 | -1, eps: number, nFan: number, r0: V2): WaveOut | null {
+  if (a.F[1] === 0) return null;
+  const k = fi(f);
+  const n = Math.max(8,nFan);
+  const at = (q: number) => {
+    const fan = q === 0 ? { pieces: [] as WaveOut['pieces'], behind: a } : continuousFan(c,a,f,dir,eps*q,n,r0);
+    if (!fan) return null;
+    const b = fan.behind;
+    const E = eig(c,b.F);
+    let r = E.vec[k];
+    if (r[0]*r0[0]+r[1]*r0[1]<0) r=[-r[0],-r[1]];
+    const {Xb,G2} = hugoniot(c,b.F,f,eps*(1-q),{r});
+    if (!(G2>0 && Number.isFinite(G2))) return null;
+    const G = Math.sqrt(G2);
+    const behind: State = {F:Xb,v:[b.v[0]-dir*G*(Xb[0]-b.F[0]),b.v[1]-dir*G*(Xb[1]-b.F[1])]};
+    return {fan,behind,G,g:G2-E.lam[k]};
+  };
+  let lo=0;
+  let A=at(lo);
+  if (!A || !(A.g<0)) return null;
+  let hi=0;
+  let B: ReturnType<typeof at> = null;
+  for (let j=1;j<=16;j++) {
+    hi=j/16;
+    if (hi>=1) break;
+    B=at(hi);
+    if (!B) {
+      // Найти последнее допустимое состояние веера около экстремума.
+      let good=lo, bad=hi;
+      for(let it=0;it<24;it++) {
+        const mid=(good+bad)/2;
+        const q=at(mid);
+        if(q) good=mid;
+        else bad=mid;
+      }
+      hi=good; B=at(hi);
+      if (!B || B.g<0) return null;
+    }
+    if (B.g>=0) break;
+    lo=hi; A=B;
+    B=null;
+  }
+  if(!B || B.g<0 || !(hi>lo))return null;
+  for(let it=0;it<36;it++) {
+    const mid=(lo+hi)/2;
+    const q=at(mid);
+    if (!q) return null;
+    if(q.g<0){lo=mid;A=q;}else{hi=mid;B=q;}
+  }
+  const sol=Math.abs(A.g)<Math.abs(B.g)?A:B;
+  const tol = 2e-7*Math.max(sol.G*sol.G,1e-6);
+  if (Math.abs(sol.g)>tol || eig(c,sol.behind.F).lam[k] < sol.G*sol.G-tol) return null;
+  const w: WaveOut={pieces:[...sol.fan.pieces,{G:dir*sol.G,behind:sol.behind,kind:'shock'}],behind:sol.behind};
+  return admissibleWave(c,a,w,dir)?w:null;
+}
+
 function wave(c: Ctx, a: State, f: Fam, dir: 1 | -1, eps: number, nFan: number, split = false): WaveOut {
   const R = orientedR(c, a.F, f);
-  if (c.continuousFans && eps < 0 && !split) {
+  if (c.continuousFans && eps < 0) {
     const fan = continuousFan(c, a, f, dir, eps, nFan, R.r);
     if (fan) return fan;
+    const compound = fanThenShock(c,a,f,dir,eps,nFan,R.r);
+    if (compound) return compound;
   }
   // число фронтов пучка задаётся извне и не меняется внутри итераций Ньютона (иначе невязка разрывна)
   // Разрежение разбивается на слабые скачки и у линейно вырожденного в точке a семейства: при s = 0

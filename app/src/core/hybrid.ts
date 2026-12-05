@@ -131,7 +131,7 @@ export interface HybridWave {
 export interface HybridEvent {
   t: number;
   x: number;
-  type: 'boundary' | 'collision' | 'reflection' | 'untrack' | 'failed';
+  type: 'boundary' | 'collision' | 'reflection' | 'restructure' | 'untrack' | 'failed';
   /** Состояния слева и справа от точки события до неё (для границы — у границы и впереди). */
   left?: State;
   right?: State;
@@ -139,8 +139,9 @@ export interface HybridEvent {
   d?: number;
   h?: number;
   /** Встретившиеся волны (для 'collision'), отражённая волна (для 'reflection'). */
-  incoming?: { fam: Fam; dir: number; kind: 'shock' | 'simple'; G: number; strength: number; L?: State; R?: State }[];
+  incoming?: { fam: Fam; dir: number; kind: 'shock' | 'simple'; G: number; strength: number; L?: State; R?: State; sonic?: -1 | 1 }[];
   waves?: HybridWave[];
+  reason?: string;
 }
 
 type V4 = [number, number, number, number];
@@ -155,6 +156,8 @@ export interface HybridFailure {
   d?: number;
   h?: number;
   dt?: number;
+  /** Соотношения на скачке выполнены, но найденный след физически недопустим. */
+  rejected?: { left: State; right: State };
   /** Состояния, скорости и положения всех сохранённых фронтов. */
   fronts: HFront[];
   /** Полная сетка и средние состояния на момент остановки (без округления). */
@@ -616,11 +619,11 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
 
   let events = 0;
   const log: HybridEvent[] = [];
-  const inc = (f: HFront) => ({ fam: f.fam, dir: f.m >= 2 ? 1 : -1, kind: f.kind, G: f.G, strength: strengthF(f), L: toState(f.wm), R: toState(f.wp) });
+  const inc = (f: HFront) => ({ fam: f.fam, dir: f.m >= 2 ? 1 : -1, kind: f.kind, G: f.G, strength: strengthF(f), L: toState(f.wm), R: toState(f.wp), sonic: f.sonic });
   let maxFronts = 0;
   let untracked = 0;
   let failure: HybridFailure | undefined;
-  const stopAt = (kind: HybridFailure['kind'], reason: string, x: number, extra: Partial<Pick<HybridFailure, 'left' | 'right' | 'd' | 'h' | 'dt'>> = {}) => {
+  const stopAt = (kind: HybridFailure['kind'], reason: string, x: number, extra: Partial<Pick<HybridFailure, 'left' | 'right' | 'd' | 'h' | 'dt' | 'rejected'>> = {}) => {
     if (failure) return;
     failure = { kind, reason, t, x, ...extra,
       fronts: fronts.map(f => ({ ...f, wm: [...f.wm], wp: [...f.wp] })),
@@ -683,6 +686,18 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
     insertAtBoundary(b);
     events++;
   };
+  const riemannSequence = (rp: NonNullable<ReturnType<typeof riemannProblem>>, right: State) => {
+    const seq: Piece[] = [];
+    for (const p of rp.LF.pieces) seq.push({ ...p, fam: 'fast' });
+    for (const p of rp.LS.pieces) seq.push({ ...p, fam: 'slow' });
+    const rightChain = (w: (typeof rp)['RF'], ahead0: State, fam: Fam) => {
+      const ahead = [ahead0, ...w.pieces.map((p) => p.behind)];
+      for (let j = w.pieces.length - 1; j >= 0; j--) seq.push({ G: w.pieces[j].G, behind: ahead[j], kind: w.pieces[j].kind, fam });
+    };
+    rightChain(rp.RS, rp.RF.behind, 'slow');
+    rightChain(rp.RF, right, 'fast');
+    return seq;
+  };
   const collide = (i: number) => {
     const A = fronts[i];
     const B = fronts[i + 1];
@@ -705,16 +720,7 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
       untracked += 2;
       return;
     }
-    const seq: Piece[] = [];
-    for (const p of rp.LF.pieces) seq.push({ ...p, fam: 'fast' });
-    for (const p of rp.LS.pieces) seq.push({ ...p, fam: 'slow' });
-    const rightChain = (w: (typeof rp)['RF'], ahead0: State, fam: Fam) => {
-      const ahead = [ahead0, ...w.pieces.map((p) => p.behind)];
-      for (let j = w.pieces.length - 1; j >= 0; j--) seq.push({ G: w.pieces[j].G, behind: ahead[j], kind: w.pieces[j].kind, fam });
-    };
-    rightChain(rp.RS, rp.RF.behind, 'slow');
-    rightChain(rp.RF, toState(r), 'fast');
-    const b = buildFronts(x, toState(l), seq, [A, B].map((f) => ({ fam: f.fam, dir: f.m >= 2 ? 1 : -1, s: strengthF(f) })));
+    const b = buildFronts(x, toState(l), riemannSequence(rp,toState(r)), [A, B].map((f) => ({ fam: f.fam, dir: f.m >= 2 ? 1 : -1, s: strengthF(f) })));
     const k = b.nf.length;
     events++;
     log.push({ t, x, type: 'collision', left: toState(l), right: toState(r), incoming: [inc(A), inc(B)], waves: b.waves });
@@ -768,11 +774,41 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
     const D = G*(energy1d(mat,[wp[0],0,wp[1]])-energy1d(mat,[wm[0],0,wm[1]])-w);
     return { D, tolerance: 1e-7*Math.abs(G*w)+1e-20 };
   };
+  // При смене допустимой структуры решаем новую локальную задачу, используя
+  // найденные согласованные следы (Ранкин–Гюгонио, но отрицательная D). Нулевая длина новых промежуточных областей
+  // означает, что интегральное содержимое сетки не меняется в момент события.
+  const restructure = (i: number, left: State, right: State, reason: string): boolean => {
+    const old = fronts[i];
+    const rp = riemannProblem(c,left,right,fanStep);
+    if (!rp) return false;
+    const b = buildFronts(old.x,left,riemannSequence(rp,right));
+    const k = b.nf.length;
+    // Повтор той же схемы фронта не является изменением структуры.
+    if (k===1 && b.nf[0].m===old.m && b.nf[0].sonic===old.sonic) return false;
+    for(const f of b.nf) {
+      const fm=exactFlux(f.wm), fp=exactFlux(f.wp);
+      const residual=Math.hypot(...fp.map((v,j)=>v-fm[j]-f.G*(f.wp[j]-f.wm[j])));
+      const {D,tolerance}=dissipation(f.wm,f.wp,f.G);
+      if (!(residual<=1e-11 && D>=-tolerance)) return false;
+    }
+    log.push({t,x:old.x,type:'restructure',left,right,incoming:[inc(old)],waves:b.waves,reason});
+    events++;
+    if(!k) { mergeAt(i); return true; }
+    closeSeg(old);
+    fronts.splice(i,1,...b.nf);
+    regions.splice(i+1,0,...b.gaps.slice(1,k).map(([wl,wr])=>passive(wl,wr)));
+    if(regions[i].passive) regions[i].wr=b.gaps[0][1];
+    if(regions[i+k].passive) regions[i+k].wl=b.gaps[k][0];
+    maxFronts=Math.max(maxFronts,fronts.length);
+    return true;
+  };
   let frontReason = '';
   let extinct = false;
+  let rejectedTraces: { left: State; right: State } | undefined;
   const solveFront = (f: HFront, wL: V4, wR: V4): boolean => {
     frontReason = f.sonic ? 'Ньютон не сошёлся на условиях Ранкина–Гюгонио и касания веера' : 'Ньютон не сошёлся на условиях Ранкина–Гюгонио';
     extinct = false;
+    rejectedTraces = undefined;
     const eL = eig(wL);
     const eR = eig(wR);
     const dirs: { side: -1 | 1; e: V4 }[] = [];
@@ -859,6 +895,9 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
     if (characteristic && f.kind === 'shock') {
       const { D, tolerance } = dissipation(wm, wp, G);
       if (D < -tolerance) {
+        // Сохраняем только согласованные следы с ненулевым скачком и
+        // продолжением скорости прежнего семейства, но отрицательной D.
+        rejectedTraces = {left:toState(wm),right:toState(wp)};
         frontReason = `Нарушено условие диссипации (2.45): D = ${D.toExponential(6)}`;
         return false;
       }
@@ -1094,6 +1133,7 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
   };
   if (characteristic && initialExact && !failure) seed(initialExact);
 
+  let restructureT = -1, restructureCount = 0;
   while (!failure && t < tEnd - 1e-13 && steps < maxSteps) {
     // наклоны, скорость звука, активная часть каждой области
     let cmax = 1e-6;
@@ -1135,7 +1175,7 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
     let tries = 0;
     let failed = -1;
     let failedInput: { left: State; right: State } | undefined;
-    const previous = characteristic ? fronts.map(f => ({ G: f.G, wm: f.wm, wp: f.wp })) : [];
+    const previous = characteristic ? fronts.map(f => ({ G: f.G, wm: f.wm, wp: f.wp, sonic: f.sonic })) : [];
     let refinements = 0;
     const restoreFronts = () => previous.forEach((p,i) => Object.assign(fronts[i],p));
     for (;;) {
@@ -1167,7 +1207,18 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
         const xh = f.x + 0.5 * dt * f.G;
         const wl = characteristic ? incoming(f, i, -1, dt) : faceVal(i, true, xh);
         const wr = characteristic ? incoming(f, i+1, 1, dt) : faceVal(i + 1, false, xh);
-        if (!solveFront(f, wl, wr)) {
+        let ok=solveFront(f,wl,wr);
+        if(!ok && characteristic && f.sonic) {
+          const old={G:f.G,wm:f.wm,wp:f.wp,sonic:f.sonic};
+          const why=frontReason, traces=rejectedTraces;
+          const weak: boolean = extinct;
+          f.sonic=undefined;
+          ok=solveFront(f,incoming(f,i,-1,dt),incoming(f,i+1,1,dt));
+          // Отрыв от веера допустим лишь при сжимающей волне Лакса.
+          if(ok && (sigma(eig(f.wm),f.m)<f.G-2e-8 || sigma(eig(f.wp),f.m)>f.G+2e-8))ok=false;
+          if(!ok){Object.assign(f,old);frontReason=why;rejectedTraces=traces;extinct=weak;}
+        }
+        if (!ok) {
           failedInput = { left: toState(wl), right: toState(wr) };
           failed = i;
           break;
@@ -1205,8 +1256,16 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
       const ff = fronts[failed];
       if (characteristic && !extinct) {
         restoreFronts();
+        if (t!==restructureT) { restructureT=t; restructureCount=0; }
+        // Не перестраивать фронт по вырожденному корню Ньютона; сохранение
+        // существенного скачка при переходе к новой волновой структуре.
+        if (rejectedTraces && Math.hypot(rejectedTraces.right.F[0]-rejectedTraces.left.F[0],rejectedTraces.right.F[1]-rejectedTraces.left.F[1])>=0.5*strengthF(ff)
+          && restructureCount<8 && restructure(failed,rejectedTraces.left,rejectedTraces.right,frontReason)) {
+          restructureCount++;
+          continue;
+        }
         log.push({ t, x: ff.x, type: 'failed', ...failedInput, incoming: [inc(ff)] });
-        stopAt('front', frontReason, ff.x, { ...failedInput, dt });
+        stopAt('front', frontReason, ff.x, { ...failedInput, dt, rejected: rejectedTraces });
         break;
       }
       if (characteristic) restoreFronts();
@@ -1217,6 +1276,17 @@ function run(prob: HybridProblem, L: number, tEnd: number, onProgress?: (fractio
       continue;
     }
 
+    if (characteristic) fronts.forEach((f,i)=>{
+      const old=previous[i];
+      if(old.sonic && !f.sonic){
+        // Смена ветви принята только после проверок Ранкина–Гюгонио,
+        // условия диссипации и сжатия Лакса.
+        log.push({t,x:f.x,type:'restructure',reason:'Отделение ударной волны от веера (условие Лакса)',
+          incoming:[inc({...f,...old})], left:toState(old.wm),right:toState(old.wp),
+          waves:[{...inc(f),tracked:true}]});
+        events++;
+      }
+    });
     // Проверки на принятых, а не пробных шагах. Не включаем веера как разрывы.
     if (characteristic) for (const f of fronts) if (f.kind === 'shock') {
       const fm = exactFlux(f.wm), fp = exactFlux(f.wp);

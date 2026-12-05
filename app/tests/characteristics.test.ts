@@ -103,11 +103,12 @@ describe('Метод характеристик с выделением удар
       a = p.behind;
     }
   });
-  it('косой удар из ненапряжённого состояния: не скрывает неразрешённую разгрузку и позволяет воспроизвести её из JSON', () => {
+  it('три косых/нормальных удара из ненапряжённого состояния: проходит разгрузку и сохраняет последующий сбой в JSON', () => {
     const prob: HybridProblem = { material,F0:[0,0,0],pulses:[{start:0,duration:0.08,d:0.002,h:0.002},{start:0.25,duration:0.08,d:0.002},{start:0.5,duration:0.08,d:0.002}],tEnd:0.92,length:1.15,frames:601,smoothMethod:'characteristics',cellsPerL:400 };
     const r = solveHybrid(prob);
     expect(r.failure).toBeDefined();
-    expect(r.tEnd).toBeCloseTo(0.08, 12);
+    expect(r.tEnd).toBeGreaterThan(0.08);
+    expect(r.tEnd).toBeLessThan(prob.tEnd);
     expect(r.untracked).toBe(0);
     expect(r.failure!.fronts.length).toBeGreaterThan(0);
     expect(r.failure!.regions.length).toBe(r.failure!.fronts.length+1);
@@ -172,4 +173,33 @@ describe('Метод характеристик с выделением удар
     expect(Math.hypot(b.v[0]-a.v[0]+f.G*(b.F[0]-a.F[0]),b.v[1]-a.v[1]+f.G*(b.F[1]-a.F[1]))).toBeLessThan(1e-9);
     expect(Math.hypot(t2[0]-t1[0]-f.G**2*(b.F[0]-a.F[0]),t2[2]-t1[2]-f.G**2*(b.F[1]-a.F[1]))).toBeLessThan(1e-9);
   },30000);
+  it('регрессия из второго выгруженного случая: косой удар материала 2, веер впереди скачка и смена структуры', () => {
+    const prob: HybridProblem = {material,F0:[0,0,0],pulses:[{start:0,duration:0.08,d:0.002,h:0.001}],
+      tEnd:0.92,length:1.25*0.92,frames:601,cellsPerL:400,maxCells:2400,
+      fanStep:0.00025,untilQuiet:false,smoothMethod:'characteristics'};
+    const coarse=solveHybrid(prob), fine=solveHybrid({...prob,cellsPerL:800});
+    for(const r of [coarse,fine]){
+      expect(r.tEnd).toBeCloseTo(prob.tEnd,12);
+      expect(r.failure).toBeUndefined();
+      expect(r.warnings).toEqual([]);
+      expect(r.untracked).toBe(0);
+      expect(r.events).toBeLessThan(100);
+      expect(r.log.some(e=>e.type==='boundary'&&e.t===0.08&&e.waves?.some(w=>w.kind==='shock'&&w.sonic===1))).toBe(true);
+      expect(r.log.some(e=>e.type==='restructure'&&e.waves?.some(w=>w.kind==='simple')&&e.waves.every(w=>w.kind==='simple'||w.strength<1e-9))).toBe(true);
+      expect(r.log.flatMap(e=>e.waves??[]).filter(w=>w.kind==='shock'&&w.strength>=1e-9).every(w=>w.tracked)).toBe(true);
+      expect(r.frames.every(f=>f.W.every(Number.isFinite))).toBe(true);
+      expect(r.segments.every(seg=>seg.kind==='shock')).toBe(true);
+      expect(Math.abs(r.kinematicError)).toBeLessThan(1e-9);
+      expect(Math.abs(r.shearKinematicError)).toBeLessThan(1e-9);
+      expect(r.frames.at(-1)!.ub3).toBeCloseTo(0.001*0.08,12);
+      expect(r.frontChecks!.sonicFits).toBeGreaterThan(0);
+      expect(r.frontChecks!.maxRHResidual).toBeLessThan(1e-11);
+      expect(r.frontChecks!.maxSonicResidual).toBeLessThan(2e-8);
+      expect(r.frontChecks!.minDissipationMargin).toBeGreaterThanOrEqual(0);
+    }
+    const rel=(r:ReturnType<typeof solveHybrid>)=>Math.abs(r.work-r.energyGain-r.shockDissipation)/Math.abs(r.work);
+    expect(rel(coarse)).toBeLessThan(0.08);
+    expect(rel(fine)).toBeLessThan(rel(coarse));
+    expect(rel(fine)).toBeLessThan(0.04);
+  },60000);
 });
