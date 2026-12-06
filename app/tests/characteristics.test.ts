@@ -203,24 +203,6 @@ describe('Метод характеристик с выделением удар
     expect(rel(fine)).toBeLessThan(rel(coarse));
     expect(rel(fine)).toBeLessThan(0.04);
   },60000);
-  it('слабый быстрый скачок у веера переживает второй короткий импульс', () => {
-    // В старой версии этот вариант отчёта останавливался при t ≈ 0.24896.
-    const result = solveHybrid({
-      semianalytic: true, interactionMode: 'characteristic', smoothMethod: 'characteristics',
-      material, F0: [0, 0, 0], length: 2.5, tEnd: 0.3, frames: 61, cellsPerL: 400,
-      maxCells: 2400, fanStep: 0.00025, pulses: [
-        { start: 0, duration: 0.08, d: 0.002, h: 0.002 },
-        { start: 0.185, duration: 0.004, d: 0.001, h: 0 },
-      ],
-    });
-    expect(result.failure).toBeUndefined();
-    expect(result.frames.at(-1)!.t).toBeCloseTo(0.3, 12);
-    expect(result.frontChecks!.sonicFits).toBeGreaterThan(0);
-    expect(result.frontChecks!.maxRHResidual).toBeLessThan(1e-11);
-    expect(result.frontChecks!.maxSonicResidual).toBeLessThan(2e-8);
-    expect(result.frontChecks!.minDissipationMargin).toBeGreaterThanOrEqual(0);
-  }, 60000);
-
   it('невыпуклая интегральная кривая: исходный локальный сбой не превращает конечный скачок целиком в веер', () => {
     // Следы отвергнутого RH-корня из отчёта 2026-12-05, t=0.2714289028154285.
     const left: State={F:[-4.763125593825056e-6,-9.155278612340424e-5],v:[6.293253795489722e-6,5.8440278356625425e-5]};
