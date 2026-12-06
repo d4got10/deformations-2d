@@ -21,7 +21,8 @@
  */
 import type { Material } from './material.ts';
 import { type Vec3, energy1d, traction } from './material1d.ts';
-import { solveLinear } from './newton.ts';
+import { newton, solveLinear } from './newton.ts';
+import { slowShearFan, slowShearTangent } from './shearFan.ts';
 import type { Pulse } from './fv1d.ts';
 import { solveImpact } from './impact.ts';
 import { boundaryMotion } from './fv1d.ts';
@@ -720,6 +721,70 @@ export function boundaryProblem(c: Ctx, a: State, d: number, fanStep: number, h 
   if (!sol) return null;
   const { w1, w2 } = run(sol.e, sol.n);
   return { fast: w1, slow: w2 };
+}
+
+/** Right-running slow shock with a continuous fan immediately ahead.
+ * Solve four RH conditions for the three outgoing amplitudes and the log shear ratio.
+ * The fan endpoint supplies the speed through the tangency condition. */
+function rightSlowCompound(c: Ctx, l: State, r: State, fanStep: number, seed?: number) {
+  const reversal = l.F[1]*r.F[1] < 0;
+  if (!reversal && seed === undefined) return null;
+  const scale = Math.hypot(l.F[0]-r.F[0],l.F[1]-r.F[1]);
+  const evaluate = (z: number[], density: number) => {
+    const sideWave = (a: State, f: Fam, dir: 1|-1, q: number) =>
+      wave(c,a,f,dir,q*scale,fanCount(q*scale,fanStep));
+    const LF = sideWave(l,'fast',-1,z[0]), LS = sideWave(LF.behind,'slow',-1,z[1]);
+    const RF = sideWave(r,'fast',1,z[2]);
+    const fan = slowShearFan(c.m,RF.behind,z[3],density);
+    if (!fan) return null;
+    const b = fan.behind, a = LS.behind, G = fan.speed;
+    const tl = T2(c,a.F), tr = T2(c,b.F);
+    const jump = [b.F[0]-a.F[0],b.F[1]-a.F[1]];
+    const residual = [b.v[0]-a.v[0]+G*jump[0], b.v[1]-a.v[1]+G*jump[1],
+      tr[0]-tl[0]-G*G*jump[0], tr[1]-tl[1]-G*G*jump[1]].map(v=>v/scale);
+    const RS: WaveOut = { behind: a, pieces: [...fan.pieces,{G,kind:'shock',behind:a}] };
+    return { LF, LS, RS, RF, residual, G, b };
+  };
+  const fit = (seed: number[], density: number) => newton(
+    z => evaluate(z,density)?.residual ?? [NaN,NaN,NaN,NaN], seed, {
+      tol: 5e-13, maxIter: 25, scale: [.0001,.0001,.0001,25],
+      admissible: z=>z[3]>0 && z[3]<32 && z.slice(0,3).every(q=>Math.abs(q)<1),
+    });
+  const seeds = seed === undefined ? [] : [seed];
+  if (reversal) for (let k=2; k<32; k+=2) seeds.push(k);
+  for (const logRatio of seeds) {
+    const rough=fit([0,0,0,logRatio],6);
+    if (!rough.converged) continue;
+    const fine=fit(rough.x,12);
+    if (!fine.converged) continue;
+    const q=evaluate(fine.x,12), control=evaluate(fine.x,24);
+    if (!q || !control || Math.hypot(...control.residual)>1e-11 || Math.abs(control.G-q.G)>2e-8) continue;
+    const {LF,LS,RS,RF,G,b}=control, slow=slowShearTangent(c.m,LS.behind.F[0],LS.behind.F[1]);
+    if (!slow || slow.speed < G-2e-8 || (b.F[1]*LS.behind.F[1]<0) !== reversal) continue;
+    const a = LS.behind, tl = T2(c,a.F), tr = T2(c,b.F);
+    const work = 0.5*((tl[0]+tr[0])*(b.F[0]-a.F[0])+(tl[1]+tr[1])*(b.F[1]-a.F[1]));
+    const D = G*(energy1d(c.m,[b.F[0],0,b.F[1]])-energy1d(c.m,[a.F[0],0,a.F[1]])-work);
+    const head = RS.pieces[0].fanXi![0];
+    if (!(D >= 0 && head > G && Math.hypot(...control.residual)*scale <= ACCEPT)) continue;
+    if (admissibleWave(c,l,LF,-1) && admissibleWave(c,LF.behind,LS,-1) &&
+        admissibleWave(c,r,RF,1) && admissibleWave(c,RF.behind,RS,1)) {
+      return {LF, LS, RS, RF, checks: { head, speed: G, dissipation: D,
+        rhResidual: Math.hypot(...control.residual)*scale, refinementSpeedError: Math.abs(control.G-q.G) }};
+    }
+  }
+  return null;
+}
+
+export function fitSlowFanShock(c: Ctx, l: State, r: State, dir: 1|-1, fanStep: number, seed?: number) {
+  if (dir === 1) return rightSlowCompound(c,l,r,fanStep,seed);
+  const reflect = (w: State): State => ({ F: w.F, v: [-w.v[0],-w.v[1]] });
+  const q = rightSlowCompound(c,reflect(r),reflect(l),fanStep,seed);
+  if (!q) return null;
+  const mirror = (w: WaveOut): WaveOut => ({ behind: reflect(w.behind), pieces: w.pieces.map(p => ({
+    ...p, G: -p.G, behind: reflect(p.behind), fanXi: p.fanXi && [-p.fanXi[0],-p.fanXi[1]],
+  })) });
+  return { LF: mirror(q.RF), LS: mirror(q.RS), RS: mirror(q.LS), RF: mirror(q.LF),
+    checks: { ...q.checks, head: -q.checks.head, speed: -q.checks.speed } };
 }
 
 /**

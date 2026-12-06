@@ -102,3 +102,11 @@ export const FAN_RECOVERY_DEMO = {
   cellsPerL:800,
   viewDepth:.29,
 };
+
+/** Long two-pulse case with an admissible subcell slow fan/shock. */
+export const SLOW_COMPOUND_DEMO = {
+  ...TOPOLOGY_DEMO,
+  pulseName: 'Два импульса — перестройка медленного фронта',
+  tEnd: 2,
+  viewDepth: 2.5,
+};

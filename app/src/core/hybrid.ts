@@ -32,7 +32,7 @@
 import type { Material } from './material.ts';
 import { type Vec3, energy1d } from './material1d.ts';
 import { type Pulse, boundaryMotion, tractionInto } from './fv1d.ts';
-import { type Fam, type Segment, type State, boundaryProblem, riemannProblem, trackFronts } from './fronts.ts';
+import { type Fam, type Segment, type State, boundaryProblem, riemannProblem, fitSlowFanShock, trackFronts } from './fronts.ts';
 import { solveLinear } from './newton.ts';
 import { profileAt, solveImpact, type ImpactSolution } from './impact.ts';
 import { traceFace, type AcousticMatrix } from './characteristics.ts';
@@ -81,6 +81,8 @@ export interface HybridProblem {
   fanRecovery?:boolean;
   /** Opt-in characteristic collocation at the first isolated fan–fan event. */
   meshlessFans?:boolean;
+  /** Project a verified subcell slow fan/shock onto the local mesh. False keeps a strict stop. */
+  captureShearFan?: boolean;
   meshlessOptions?:FanOptions;
   disableRecovery?: boolean;
   /** Контрольный вариант с единой огибающей даже для независимых конусов. */
@@ -190,6 +192,8 @@ export interface HybridEvent {
   reason?: string;
   /** Шаг повторного расчёта перед переходом конечного скачка в гладкое решение. */
   verificationFanStep?: number;
+  shearCapture?: { head: number; speed: number; dissipation: number; rhResidual: number;
+    refinementSpeedError: number; projectedWidth: number; cellWidth: number; transferResidual: number };
 }
 
 type V4 = [number, number, number, number];
@@ -1000,9 +1004,50 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
   // При смене допустимой структуры решаем новую локальную задачу, используя
   // найденные согласованные следы (Ранкин–Гюгонио, но отрицательная D). Нулевая длина новых промежуточных областей
   // означает, что интегральное содержимое сетки не меняется в момент события.
+  const captureShear = (i: number, left: State, right: State, reason: string, rp: ReturnType<typeof riemannProblem>) => {
+    const old = fronts[i], A = regions[i], B = regions[i+1];
+    if (!prob.semianalytic || prob.captureShearFan === false || old.fam !== 'slow' ||
+        A.passive || B.passive || A.xs[A.n] !== old.x || B.xs[0] !== old.x) return false;
+    const dir = old.m === 2 ? 1 : -1;
+    let seed: number | undefined;
+    if (rp) {
+      const side = dir===1 ? rp.RS : rp.LS;
+      const ahead = dir===1 ? rp.RF.behind : rp.LF.behind;
+      const end = side.pieces.at(-2);
+      if (side.pieces.at(-1)?.kind !== 'shock' || end?.kind !== 'simple') return false;
+      seed = Math.log(ahead.F[1]/end.behind.F[1]);
+      if (!(seed > 0 && seed < 32)) return false;
+    }
+    const solution = fitSlowFanShock(c,left,right,dir,fanStep,seed);
+    if (!solution) return false;
+    const projectedWidth = Math.abs(solution.checks.head-solution.checks.speed)*(tEnd-t);
+    if (projectedWidth >= 0.5*h) return false;
+    const b = buildFronts(old.x,left,riemannSequence(solution,right));
+    if (b.nf.length !== 1 || b.nf[0].m !== old.m || b.nf[0].sonic !== dir) return false;
+
+    // Keep the shared physical face as an ordinary interior face for the next
+    // step. No average, energy or neighbouring fitted front changes at the event.
+    const n = A.n+B.n, xs = new Float64Array(n+1), U = new Float64Array(4*n);
+    xs.set(A.xs); xs.set(B.xs.subarray(1),A.n+1);
+    U.set(A.U.subarray(0,4*A.n)); U.set(B.U.subarray(0,4*B.n),4*A.n);
+    const joined: Region = { ...A, n, xs, U, wr: B.wr };
+    const before = regionTotals([A,B]), after = regionTotals([joined]);
+    const transferResidual = Math.hypot(...before.map((v,k)=>v-after[k]));
+    if (!(transferResidual <= 1e-12*Math.max(1e-15,Math.hypot(...before)))) return false;
+    const shearCapture = { ...solution.checks, projectedWidth, cellWidth: h, transferResidual };
+    log.push({ t, x: old.x, type: 'restructure', reason: 'Составная медленная волна передана сетке. '+reason, left, right, incoming: [inc(old)],
+      waves: b.waves.map(w=>({...w,tracked:false})), shearCapture });
+    closeSeg(old);
+    fronts.splice(i,1);
+    regions.splice(i,2,joined);
+    events++;
+    untracked++;
+    return true;
+  };
   const restructure = (i: number, left: State, right: State, reason: string): boolean => {
     const old = fronts[i];
     let rp = riemannProblem(c,left,right,fanStep);
+    if (captureShear(i,left,right,reason,rp)) return true;
     if (!rp) return false;
     let b = buildFronts(old.x,left,riemannSequence(rp,right));
     let verificationFanStep: number | undefined;

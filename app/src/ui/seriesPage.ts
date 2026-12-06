@@ -13,7 +13,7 @@ import { profileAt, solveImpact } from '../core/impact.ts';
 import { type Material, normalize } from '../core/material.ts';
 import { type Vec3, traction } from '../core/material1d.ts';
 import { calculationRegions, regionAt, numericPatchesAt, recoveredAt, regionSlice, frontPositions, REGION_NAMES, type RegionGeometry, type RegionKind, type CalculationMarker } from '../core/calculationRegions.ts';
-import { MATERIAL_1, MATERIAL_2, RESEARCH_DEMO, TOPOLOGY_DEMO, FAN_RECOVERY_DEMO } from '../core/presets.ts';
+import { MATERIAL_1, MATERIAL_2, RESEARCH_DEMO, TOPOLOGY_DEMO, SLOW_COMPOUND_DEMO, FAN_RECOVERY_DEMO } from '../core/presets.ts';
 import { fmt, lineChart } from './charts.ts';
 import { type PlotSeries, type SharedX, createProfilePlot } from './profilePlot.ts';
 
@@ -52,6 +52,7 @@ const MATERIALS: Record<string, { material: Material; F0: Vec3 }> = {
 
 const PULSE_PRESETS: Record<string, Pulse[]> = {
   [RESEARCH_DEMO.pulseName]: RESEARCH_DEMO.pulses,
+  [SLOW_COMPOUND_DEMO.pulseName]: SLOW_COMPOUND_DEMO.pulses,
   [TOPOLOGY_DEMO.pulseName]: TOPOLOGY_DEMO.pulses,
   [FAN_RECOVERY_DEMO.pulseName]: FAN_RECOVERY_DEMO.pulses,
   'Три одинаковых удара': [
@@ -138,6 +139,7 @@ const st = {
   interactionMode: 'characteristic' as 'characteristic'|'dynamic'|'fixed',
   fanRecovery:false,
   meshlessFans:false,
+  captureShearFan:true,
   hyb: null as HybridResult | null,
   showFronts: true,
   /** Рисовать и слабые фронты (отражения при встречах), с яркостью по логарифму скачка. */
@@ -242,7 +244,7 @@ function buildControls() {
   pre.addEventListener('change', () => {
     if (!pre.value) return;
     st.pulses = PULSE_PRESETS[pre.value].map((p) => ({ ...p }));
-    const demo=[RESEARCH_DEMO,TOPOLOGY_DEMO,FAN_RECOVERY_DEMO].find(d=>pre.value===d.pulseName);
+    const demo=[RESEARCH_DEMO,TOPOLOGY_DEMO,FAN_RECOVERY_DEMO,SLOW_COMPOUND_DEMO].find(d=>pre.value===d.pulseName);
     if (demo) {
       applyMaterial(demo.materialName);
       st.tBase=demo.tEnd;
@@ -251,6 +253,7 @@ function buildControls() {
       st.method='semianalytic';
       st.interactionMode='characteristic';
       windowSel.value=st.interactionMode;
+      st.captureShearFan=true;captureCb.checked=true;
       st.meshlessFans=false;meshlessCb.checked=false;
       st.fanRecovery=demo===FAN_RECOVERY_DEMO;recoveryCb.checked=st.fanRecovery;
       st.untilQuiet=false;
@@ -328,6 +331,15 @@ function buildControls() {
   const meshlessCb=document.createElement('input');meshlessCb.type='checkbox';meshlessCb.id='s-meshless-fans';
   meshlessCb.addEventListener('change',()=>{st.meshlessFans=meshlessCb.checked;schedule();});
   meshlessLabel.append(meshlessCb,'бессеточное взаимодействие двух вееров (эксп.)');fsN.appendChild(meshlessLabel);
+  const captureLabel = document.createElement('label');
+  captureLabel.className = 'check';
+  const captureCb = document.createElement('input');
+  captureCb.type = 'checkbox';
+  captureCb.id = 's-capture-slow-fan';
+  captureCb.checked = st.captureShearFan;
+  captureCb.addEventListener('change', () => { st.captureShearFan = captureCb.checked; schedule(); });
+  captureLabel.append(captureCb, 'вести узкую составную медленную волну на сетке');
+  fsN.appendChild(captureLabel);
   const ql = document.createElement('label');
   ql.className = 'check';
   const qcb = document.createElement('input');
@@ -355,6 +367,7 @@ function buildControls() {
     const char = st.method === 'characteristics' || st.method === 'semianalytic';
     qcb.disabled = char;
     windowSel.disabled=st.method!=='semianalytic';
+    captureCb.disabled = st.method !== 'semianalytic';
     meshlessCb.disabled=st.method!=='semianalytic'||st.interactionMode!=='characteristic';
     recoveryCb.disabled=st.method!=='semianalytic'||st.interactionMode!=='characteristic';
     qcb.checked = !char && st.untilQuiet;
@@ -695,7 +708,7 @@ const HYB_MAX_CELLS = 2400;
 
 function hybridProblem(prob: SeriesProblem) {
   const char = st.method === 'characteristics' || st.method === 'semianalytic';
-  return { semianalytic: st.method === 'semianalytic', interactionMode:st.interactionMode, fanRecovery:st.fanRecovery, meshlessFans:st.meshlessFans && st.interactionMode==='characteristic', material: prob.material, F0: prob.F0, pulses: prob.pulses, tEnd: prob.tEnd, frames: HYB_FRAMES, cellsPerL: st.hybCells, maxCells: HYB_MAX_CELLS,
+  return { semianalytic: st.method === 'semianalytic', interactionMode:st.interactionMode, captureShearFan:st.captureShearFan, fanRecovery:st.fanRecovery, meshlessFans:st.meshlessFans && st.interactionMode==='characteristic', material: prob.material, F0: prob.F0, pulses: prob.pulses, tEnd: prob.tEnd, frames: HYB_FRAMES, cellsPerL: st.hybCells, maxCells: HYB_MAX_CELLS,
     untilQuiet: char ? false : st.untilQuiet, fanStep: st.fanStep,
     smoothMethod: char ? 'characteristics' as const : 'fv' as const,
     length: char ? Math.max(1, 1.25 * prob.tEnd) : 1 };
@@ -1059,8 +1072,13 @@ function renderStatus() {
         add(births.rejected?'warn':'info',`Диагностика рождения разрывов: сканирований ${births.scans}, сжимающихся пар ${births.compressionPairs}, кандидатов ${births.candidates}, выделено ${births.promoted}, отклонено ${births.rejected}. Особых пар ${births.singularPairs}.`+
           (births.minPredictedCrossing===undefined?'':` Мин. локальная оценка сближения характеристик Δt = ${births.minPredictedCrossing.toExponential(2)} (индикатор, не доказательство разрыва).`));
       }
+      const captures = hy.log.filter(e => e.shearCapture);
+      for (const e of captures) {
+        const q = e.shearCapture!;
+        add('info', `При t = ${fmt(e.t, 4)}, x = ${fmt(e.x, 4)} медленный скачок с примыкающим веером передан локальной сетке. Оценка ширины веера составляет ${(q.projectedWidth/q.cellWidth).toPrecision(2)} ячейки. Дальше профиль этой волны вычисляется численно.`);
+      }
       if (hy.failure) add('err', `НЕПОЛНЫЙ РАСЧЁТ: сохранён интервал 0 ≤ t ≤ ${hy.tEnd.toPrecision(8)}. После сбоя решение не вычислялось. Скачайте случай для анализа.`);
-      add('info', `${hy.initialAnalyticUntil ? `Автомодельные профили до t = ${fmt(hy.initialAnalyticUntil, 4)}` : 'Допустимый прямой автомодельный профиль не получен, расчёт на сетке с начала'}; характеристических граней: ${hy.characteristicFaces ?? 0}, запасной консервативный поток: ${hy.fallbackFaces ?? 0}. Простые волны не отслеживаются как разрывы. Скачков ниже численного порога: ${hy.untracked}. Горизонт: t = ${fmt(hy.tEnd, 4)}.`);
+      add('info', `${hy.initialAnalyticUntil ? `Автомодельные профили до t = ${fmt(hy.initialAnalyticUntil, 4)}` : 'Допустимый прямой автомодельный профиль не получен, расчёт на сетке с начала'}; характеристических граней: ${hy.characteristicFaces ?? 0}, запасной консервативный поток: ${hy.fallbackFaces ?? 0}. Простые волны не отслеживаются как разрывы. Скачков ниже численного порога: ${hy.untracked-captures.length}. Горизонт: t = ${fmt(hy.tEnd, 4)}.`);
       if (hy.frontChecks?.fits) {
         const c = hy.frontChecks;
         add('info', `Проверки условий на фронтах: ${c.fits}; с касанием веера: ${c.sonicFits}; перестроек: ${hy.log.filter(e=>e.type==='restructure').length}. Макс. невязка Ранкина–Гюгонио: ${c.maxRHResidual.toExponential(2)}.` +
@@ -1075,7 +1093,7 @@ function renderStatus() {
         (hy.untracked ? ` Отдано сетке разрывов: ${hy.untracked}.` : ''),
     );
     if (hy.cellsPerL < st.hybCells - 0.5)
-      add('warn', `Отрезок длинный (до x1/L = ${fmt(hy.xView, 3)}), поэтому, чтобы расчёт занял разумное время, сетка огрублена до ${Math.round(hy.cellsPerL)} ячеек на L (вместо ${st.hybCells}). Ударные волны от этого не размываются — только вееры.`);
+      add('warn', `Отрезок длинный (до x1/L = ${fmt(hy.xView, 3)}), поэтому, чтобы расчёт занял разумное время, сетка огрублена до ${Math.round(hy.cellsPerL)} ячеек на L (вместо ${st.hybCells}). Шаг сетки влияет на точность численных областей.`);
     if (st.untilQuiet && hy.tQuiet !== undefined) add('info', `Как и у метода фронтов, расчёт идёт до момента, после которого волны больше не встречаются: t c1/L = ${fmt(hy.tEnd, 3)}, на участке до x1/L = ${fmt(hy.xView, 3)}.`);
     for (const w of hy.warnings) add('err', w);
   } else if (r && fr && !st.computing) {
@@ -2012,7 +2030,7 @@ function drawCalculationRegions(){
       pick.textContent=[
         `${title}: t = ${fmt(p.t,4)}, x = ${fmt(p.x,4)}`,
         ...(e?.reason?[e.reason]:[]),
-        ...(e?.waves??[]).filter(q=>q.tracked||q.kind==='simple').map(q=>`${FAM_NAME[q.fam]}: ${q.kind==='shock'?'ударная':'простая'}, ампл. ${q.strength.toExponential(2)}`),
+        ...(e?.waves??[]).filter(q=>e?.shearCapture||q.tracked||q.kind==='simple').map(q=>`${FAM_NAME[q.fam]}: ${q.kind==='shock'?'ударная':'простая'}, ампл. ${q.strength.toExponential(2)}`),
         ...(e?.verificationFanStep!==undefined?[`Уточнённый шаг кривой: ${e.verificationFanStep.toExponential(2)}`]:[])
       ].join('\n');
     }else{
