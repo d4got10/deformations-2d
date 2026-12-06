@@ -1,0 +1,46 @@
+{
+  "schema": "deformations-2d/study-input",
+  "stage": 12,
+  "units": "L, L/c1, c1, normalized stiffness",
+  "materialInputGPa": {
+    "lambda": 4.8,
+    "mu": 4.7,
+    "nu": 2.1,
+    "alpha": 1.2,
+    "beta": -0.3
+  },
+  "problem": {
+    "material": {
+      "lambda": 0.3380281690140845,
+      "mu": 0.33098591549295775,
+      "nu": 0.147887323943662,
+      "alpha": 0.08450704225352113,
+      "beta": -0.02112676056338028
+    },
+    "F0": [
+      0,
+      0,
+      0
+    ],
+    "pulses": [
+      {
+        "start": 0,
+        "duration": 0.08,
+        "d": 0.002,
+        "h": 0.002
+      }
+    ],
+    "tEnd": 0.19,
+    "length": 1,
+    "frames": 601,
+    "cellsPerL": 400,
+    "fanStep": 0.00025,
+    "semianalytic": true,
+    "interactionMode": "characteristic",
+    "meshlessFans": true,
+    "meshlessOptions": {
+      "resolution": 32,
+      "conditionLimit": 100
+    }
+  }
+}

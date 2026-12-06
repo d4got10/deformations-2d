@@ -41,3 +41,5 @@
 - [ale-topology.json](ale-topology.json) — эксперименты этапов 9–10; скрипт app/scripts/ale-topology-study.ts.
 
 - [simple-recovery.json](simple-recovery.json) — восстановление простых волн, контроль без восстановления, известные автомодельные профили (этап 11). Скрипт app/scripts/simple-recovery-study.ts.
+
+- [fan-interaction.json](fan-interaction.json) — четырёхкомпонентные балансы и погрешности этапа 12, сравнение с 400/800/1600 ячеек на единицу длины. [Входные параметры](fan-interaction-case.json). Скрипт `app/scripts/fan-interaction-study.ts`.

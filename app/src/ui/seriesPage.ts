@@ -137,6 +137,7 @@ const st = {
   hybCells: 400,
   interactionMode: 'characteristic' as 'characteristic'|'dynamic'|'fixed',
   fanRecovery:false,
+  meshlessFans:false,
   hyb: null as HybridResult | null,
   showFronts: true,
   /** Рисовать и слабые фронты (отражения при встречах), с яркостью по логарифму скачка. */
@@ -250,6 +251,7 @@ function buildControls() {
       st.method='semianalytic';
       st.interactionMode='characteristic';
       windowSel.value=st.interactionMode;
+      st.meshlessFans=false;meshlessCb.checked=false;
       st.fanRecovery=demo===FAN_RECOVERY_DEMO;recoveryCb.checked=st.fanRecovery;
       st.untilQuiet=false;
       st.field=demo===FAN_RECOVERY_DEMO?'p':'s';
@@ -322,6 +324,10 @@ function buildControls() {
   const recoveryCb=document.createElement('input');recoveryCb.type='checkbox';recoveryCb.id='s-fan-recovery';recoveryCb.checked=st.fanRecovery;
   recoveryCb.addEventListener('change',()=>{st.fanRecovery=recoveryCb.checked;schedule();});
   recoveryLabel.append(recoveryCb,'восстанавливать простые волны (эксп.)');fsN.appendChild(recoveryLabel);
+  const meshlessLabel=document.createElement('label');meshlessLabel.className='check';
+  const meshlessCb=document.createElement('input');meshlessCb.type='checkbox';meshlessCb.id='s-meshless-fans';
+  meshlessCb.addEventListener('change',()=>{st.meshlessFans=meshlessCb.checked;schedule();});
+  meshlessLabel.append(meshlessCb,'бессеточное взаимодействие двух вееров (эксп.)');fsN.appendChild(meshlessLabel);
   const ql = document.createElement('label');
   ql.className = 'check';
   const qcb = document.createElement('input');
@@ -349,6 +355,7 @@ function buildControls() {
     const char = st.method === 'characteristics' || st.method === 'semianalytic';
     qcb.disabled = char;
     windowSel.disabled=st.method!=='semianalytic';
+    meshlessCb.disabled=st.method!=='semianalytic'||st.interactionMode!=='characteristic';
     recoveryCb.disabled=st.method!=='semianalytic'||st.interactionMode!=='characteristic';
     qcb.checked = !char && st.untilQuiet;
     tEndInput.disabled = !char && st.untilQuiet;
@@ -688,7 +695,7 @@ const HYB_MAX_CELLS = 2400;
 
 function hybridProblem(prob: SeriesProblem) {
   const char = st.method === 'characteristics' || st.method === 'semianalytic';
-  return { semianalytic: st.method === 'semianalytic', interactionMode:st.interactionMode, fanRecovery:st.fanRecovery, material: prob.material, F0: prob.F0, pulses: prob.pulses, tEnd: prob.tEnd, frames: HYB_FRAMES, cellsPerL: st.hybCells, maxCells: HYB_MAX_CELLS,
+  return { semianalytic: st.method === 'semianalytic', interactionMode:st.interactionMode, fanRecovery:st.fanRecovery, meshlessFans:st.meshlessFans && st.interactionMode==='characteristic', material: prob.material, F0: prob.F0, pulses: prob.pulses, tEnd: prob.tEnd, frames: HYB_FRAMES, cellsPerL: st.hybCells, maxCells: HYB_MAX_CELLS,
     untilQuiet: char ? false : st.untilQuiet, fanStep: st.fanStep,
     smoothMethod: char ? 'characteristics' as const : 'fv' as const,
     length: char ? Math.max(1, 1.25 * prob.tEnd) : 1 };
@@ -799,7 +806,8 @@ function hybInterp(t: number) {
   const window=st.hyb!.componentWindows?undefined:windowAt(st.hyb!.dynamicWindows,st.hyb!.interactionWindow,tt);
   const activeSlab=!st.hyb!.componentWindows?slabAt(st.hyb!.dynamicWindows,tt):undefined;
   const ordinaryGaps=activeSlab&&tt<=activeSlab.t1+1e-13?activeSlab.gaps:undefined;
-  const outer=window&&tt>=window.t0?exteriorNodes(window,[st.F0[0],st.F0[2],0,0],tt,st.hyb!.xView):undefined;
+  const inFanPatch=!!st.hyb!.meshless?.steps&&tt<=st.hyb!.meshless!.end;
+  const outer=!inFanPatch&&window&&tt>=window.t0?exteriorNodes(window,[st.F0[0],st.F0[2],0,0],tt,st.hyb!.xView):undefined;
   const outerFrame=(nodes:NonNullable<typeof outer>['left']):HybridFrame=>({
     t:tt,ub:0,ub3:0,xs:Float64Array.from(nodes.map(n=>n.x)),
     W:Float32Array.from(nodes.flatMap(n=>[n.w[0]-st.F0[0],n.w[1]-st.F0[2],n.w[2],n.w[3]])),fronts:[]
@@ -1024,6 +1032,10 @@ function renderStatus() {
           (a.reason === 'horizon' ? 'Весь интервал рассчитан событийно без сеточных шагов.' : `Переход при x = ${fmt(a.x, 6)} к характеристическому решателю${a.interactionType ? ' ('+a.interactionType+')' : ''}.`) +
           ` Макс. невязка на автомодельных разрывах: ${a.maxRHResidual.toExponential(2)}. Разрывов с особым нулевым состоянием: ${a.singularDiscontinuities}.`);
       }
+      const patch=hy.meshless;
+      if(patch)add('info',patch.steps
+        ? `Бессеточное взаимодействие: t = ${fmt(patch.start,7)}…${fmt(patch.end,7)}, шагов ${patch.steps}. Макс. невязка интегрального баланса ${patch.maxBalance.toExponential(2)}. ${patch.reason}.`
+        : `Бессеточный участок не принят: ${patch.reason}.`);
       const win=hy.interactionWindow;
       if(win && hy.analytic?.reason!=='horizon'){
         const pct=100*(win.end-win.start)/hy.xView;
@@ -1903,7 +1915,7 @@ function drawCalculationRegions(){
   const panel=$('s-regions-panel'),g=getRegionGeometry();
   panel.hidden=!g;
   if(!g)return;
-  $('s-region-focus').hidden=!g.numeric;
+  $('s-region-focus').hidden=!g.numeric&&!g.meshless;
   const S=setup($<HTMLCanvasElement>('s-regions'));
   if(!S)return;
   const {ctx,w,h}=S,win=xtWindow(),m={l:52,r:14,t:16,b:32};
@@ -1930,6 +1942,12 @@ function drawCalculationRegions(){
     ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();
     ctx.fillStyle=regionColor('fan');ctx.fill();
     ctx.strokeStyle=css('--text');ctx.globalAlpha=.55;ctx.lineWidth=.8;ctx.stroke();ctx.globalAlpha=1;ctx.restore();
+  }
+  if(g.meshless){
+    const p=g.meshless;
+    ctx.beginPath();ctx.moveTo(T(p.t0),X(p.x0));ctx.lineTo(T(p.t1),X(p.x0End!));
+    ctx.lineTo(T(p.t1),X(p.x1End!));ctx.closePath();ctx.fillStyle=regionColor('meshless');ctx.fill();
+    ctx.strokeStyle=css('--text');ctx.setLineDash([3,3]);ctx.stroke();ctx.setLineDash([]);
   }
   if(g.numeric){
     ctx.fillStyle=regionColor('numeric');
@@ -1990,7 +2008,7 @@ function drawCalculationRegions(){
     const p=regionPick,near=frontPositions(g,p.t).some(x=>Math.abs(x-p.x)<(win.x1-win.x0)*4/ph);
     if(p.marker){
       const e=p.marker.event;
-      const title=p.marker.kind==='transition'?'Переход к численному этапу':p.marker.kind==='birth'?'Выделение нового разрыва':'Перестройка волновой структуры';
+      const title=p.marker.kind==='transition'?(g.meshless?'Начало бессеточного взаимодействия':'Переход к численному этапу'):p.marker.kind==='birth'?'Выделение нового разрыва':'Перестройка волновой структуры';
       pick.textContent=[
         `${title}: t = ${fmt(p.t,4)}, x = ${fmt(p.x,4)}`,
         ...(e?.reason?[e.reason]:[]),
@@ -2032,11 +2050,13 @@ function drawCalculationRegions(){
   const total=(k:RegionKind)=>slice.filter(r=>r.kind===k).reduce((sum,r)=>sum+r.x1-r.x0,0);
   const pct=(k:RegionKind)=>(100*total(k)/g.length).toFixed(1)+'%';
   $('s-region-summary').textContent=`Доли всего расчётного отрезка: постоянные зоны — ${pct('constant')}; автомодельные веера — ${pct('fan')}; восстановленные волны — ${pct('recovered')}; численная область — ${pct('numeric')}. `+
+    (g.meshless?`Бессеточное взаимодействие — ${pct('meshless')}. `:'')+
     (numericPatchesAt(g,st.t).length?'Характеристический расчёт: '+numericPatchesAt(g,st.t).map(n=>'['+fmt(n.x0,5)+', '+fmt(n.x1,5)+']').join('; ')+'.':'Численная область сейчас не используется.');
 }
 function setupRegionPick(){
   $('s-region-focus').addEventListener('click',()=>{
-    const n=getRegionGeometry()?.numeric;if(!n)return;
+    const g=getRegionGeometry(),p=g?.meshless;
+    const n=p?{x0:p.x0End!,x1:p.x1End!,t0:p.t0,t1:p.t1}:g?.numeric;if(!n)return;
     const px=.5*(n.x1-n.x0),pt=2*(n.t1-n.t0);
     clampWin({x0:Math.max(0,n.x0-px),x1:Math.min(st.xView,n.x1+px),t0:Math.max(0,n.t0-pt),t1:n.t1});
     st.t=(n.t0+n.t1)/2;st.playing=false;syncPlay();regionPick=null;drawAll();

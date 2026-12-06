@@ -341,10 +341,10 @@ export function analyticBoundaryIntegrals(plan:AnalyticPlan,mat:Material,t:numbe
   for(const w of plan.diagnostics.waves)shockDiss+=w.dissipation*Math.max(0,Math.min(t,w.end??t)-w.born);
   return {ub,ub3,work,shockDiss};
 }
-export function analyticBalances(plan:AnalyticPlan,mat:Material,t:number,L:number) {
+export function analyticBalances(plan:AnalyticPlan,mat:Material,t:number,L:number,nodes=analyticNodes(plan,t,L)) {
   const b=analyticBoundaryIntegrals(plan,mat,t);
   let energyGain=0,kin=0,kin3=0;
-  const nodes=analyticNodes(plan,t,L),e0=energy(mat,plan.initial);
+  const e0=energy(mat,plan.initial);
   for(let i=1;i<nodes.length;i++){
     const l=nodes[i-1],r=nodes[i],dx=r.x-l.x;
     if(dx<=0)continue;

@@ -224,6 +224,16 @@ try {
     await page.click('#s-region-focus');
     if(!(await page.evaluate(()=>window.__series.xtWin?.t0>.1)))fail('приближение взаимодействия не сработало');
 
+    await page.check('#s-meshless-fans');
+    await page.waitForFunction(()=>window.__series.computing===0 && window.__series.hyb?.meshless?.steps>0,null,{timeout:60000});
+    await page.click('#s-region-focus');
+    const localized=await page.evaluate(()=>{
+      const s=window.__series,p=s.hyb.meshless;
+      return s.t>p.start && s.t<p.end && s.hyb.tEnd===.19 && !s.hyb.failure;
+    });
+    if(!localized || !(await page.locator('#s-region-summary').innerText()).includes('Бессеточное взаимодействие'))
+      fail('не показан принятый бессеточный участок');
+    await page.locator('#s-regions-panel').screenshot({path:`${outDir}/meshless-fans-${scheme}.png`});
     await page.selectOption('#s-pulse-preset','Демонстрация метода: разделение и слияние областей');
     await page.waitForFunction(()=>window.__series?.hyb?.topologyChecks?.merges>0 && window.__series.computing===0 && Math.abs(window.__series.tEnd-.21)<1e-12,null,{timeout:60000});
     await page.evaluate(()=>{

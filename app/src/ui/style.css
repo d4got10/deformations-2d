@@ -401,6 +401,7 @@ canvas.xt {
   --region-constant: #dce3e9;
   --region-fan: #70c7b1;
   --region-recovered: #b8a5d9;
+  --region-meshless: #77bbea;
   --region-numeric: #f2c66e;
   --region-shock: #8d263c;
 }
@@ -409,7 +410,8 @@ canvas.xt {
     --region-constant: #323d4a;
     --region-fan: #256f63;
     --region-recovered: #7865ad;
-    --region-numeric: #946024;
+    --region-meshless: #448bb7;
+  --region-numeric: #946024;
     --region-shock: #ff9bae;
   }
 }
@@ -417,6 +419,7 @@ canvas.xt {
   --region-constant: #323d4a;
   --region-fan: #256f63;
   --region-recovered: #7865ad;
+  --region-meshless: #448bb7;
   --region-numeric: #946024;
   --region-shock: #ff9bae;
 }
@@ -428,6 +431,7 @@ canvas.xt {
 .region-key.constant::before {background: var(--region-constant);}
 .region-key.fan::before {background: var(--region-fan);}
 .region-key.recovered::before {background: var(--region-recovered);}
+.region-key.meshless::before {background: var(--region-meshless);}
 .region-key.numeric::before {background: var(--region-numeric); border: 1px dashed var(--text);}
 .region-key.shock::before {height: 0; border: 0; border-top: 2px solid var(--region-shock);}
 .region-key.transition::before,.region-key.solver-event::before {width:8px;height:8px;background:var(--panel);border:1.5px solid var(--accent);}

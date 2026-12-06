@@ -44,6 +44,8 @@ import { scanShockBirth, splitConservedGrid, characteristicSpeeds, type BirthCan
 import { interactionWindow, dynamicWindowSchedule, independentComponents, profileIntegrals, exteriorNodes, exteriorTrace, exteriorIntegrals, type InteractionWindow, type WindowSlab, type IndependentComponent } from './interactionWindow.ts';
 import { planAnalytic, analyticNodes, analyticWavesAt, analyticPosition, analyticAverage, analyticBalances, analyticBoundaryIntegrals, type AnalyticDiagnostics, type AnalyticPlan, type AnalyticWave } from './semianalytic.ts';
 
+import {buildFanInteraction, fanInteractionNodes, type FanChecks, type FanOptions} from './fanInteraction.ts';
+
 export interface HybridProblem {
   material: Material;
   F0: Vec3; // (p0, 0, s0)
@@ -77,6 +79,9 @@ export interface HybridProblem {
   disableTopology?:boolean;
   /** Experimental recovery of regular expansive simple-wave interiors. */
   fanRecovery?:boolean;
+  /** Opt-in characteristic collocation at the first isolated fan–fan event. */
+  meshlessFans?:boolean;
+  meshlessOptions?:FanOptions;
   disableRecovery?: boolean;
   /** Контрольный вариант с единой огибающей даже для независимых конусов. */
   disableMultipleWindows?: boolean;
@@ -129,6 +134,7 @@ export interface HybridResult {
   /** До какого момента применялся допустимый автомодельный профиль, без сеточного размазывания. */
   initialAnalyticUntil?: number;
   analytic?: AnalyticDiagnostics;
+  meshless?: FanChecks;
   interactionWindow?: InteractionWindow;
   dynamicWindows?: WindowSlab[];
   movingChecks?:{segments:number;stationary:number;maxResidual:number;maxGCLResidual:number;minSpeed:number;maxSpeed:number};
@@ -237,6 +243,15 @@ interface Region {
   n: number;
   xs: Float64Array;
   U: Float64Array;
+}
+
+function regionTotals(regions:Region[]):V4 {
+  const q:V4=[0,0,0,0];
+  for(const r of regions){
+    if(r.passive){for(let k=0;k<4;k++)q[k]+=r.Q[k];}
+    else for(let j=0;j<r.n;j++)for(let k=0;k<4;k++)q[k]+=(r.xs[j+1]-r.xs[j])*r.U[4*j+k];
+  }
+  return q;
 }
 
 const mOf = (fam: Fam, dir: number) => (dir < 0 ? (fam === 'fast' ? 0 : 1) : fam === 'slow' ? 2 : 3);
@@ -391,6 +406,12 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
   let initialAnalyticUntil = 0;
   const analytic: AnalyticPlan | undefined = component?.plan??prepared??(prob.semianalytic ? planAnalytic(prob,L) : undefined);
   const characteristicWindow=prob.semianalytic&&prob.interactionMode==='characteristic';
+  const patch=analytic && characteristicWindow && prob.meshlessFans && !prob.globalInteraction
+    ? buildFanInteraction(analytic,mat,prob.pulses,L,tEnd,prob.meshlessOptions) : undefined;
+  const accepted=patch && patch.checks.steps>0 ? patch : undefined;
+  const numericalStart=accepted?.checks.end ?? analytic?.diagnostics.until ?? 0;
+  const semiProfileAt=(a:AnalyticPlan,time:number)=>accepted && time>a.diagnostics.until
+    ? fanInteractionNodes(accepted,a.initial,time,L) : analyticNodes(a,time,L);
   const pad=(characteristicWindow?2:3)/(prob.cellsPerL??400);
   const finalWindow=component?.slabs.at(-1)?.window??(analytic && !prob.globalInteraction ? interactionWindow(analytic,mat,prob.pulses,L,tEnd,pad) : undefined);
   const fixedWidth=(finalWindow?.end??L)-(finalWindow?.start??0);
@@ -398,8 +419,10 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
   // чтобы эксперимент сравнивал геометрию, а не разрешение.
   const plannedN=Math.max(8,Math.min(Math.round((prob.cellsPerL??400)*fixedWidth),prob.maxCells??Infinity));
   const plannedH=fixedWidth/plannedN;
-  const schedule=component?.slabs??(analytic && finalWindow && prob.interactionMode!=='fixed'
+  const plannedSchedule=component?.slabs??(analytic && finalWindow && prob.interactionMode!=='fixed'
     ?dynamicWindowSchedule(analytic,mat,prob.pulses,L,tEnd,pad,plannedH):[]);
+  const schedule=accepted ? plannedSchedule.filter(s=>s.t1>numericalStart+1e-13)
+    .map(s=>({...s,t0:Math.max(s.t0,numericalStart),window:{...s.window,t0:numericalStart}})) : plannedSchedule;
   const envelope=schedule.at(-1)?.window??finalWindow;
   const width=(envelope?.end??L)-(envelope?.start??0);
   let slabIndex=0;
@@ -1169,8 +1192,10 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
     frames.push({t,ub,ub3,xs:Float64Array.from(xs),W:Float32Array.from(W),fronts:fs});
   };
 
-  regions = [uniform(xMin, xMax, U0)];
-  normalize(0);
+  if(!accepted){
+    regions = [uniform(xMin,xMax,U0)];
+    normalize(0);
+  }
   const changes = component&&finalWindow!.start>1e-12?[]:[...new Set(prob.pulses.flatMap((p) => [p.start, p.start + p.duration]))].filter((x) => x >= 0 && x < tEnd).sort((a, b) => a - b);
   const applied = new Set<number>();
   let nextFrame = 0;
@@ -1280,7 +1305,7 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
 
   // начальный кадр и воздействия в t = 0
   const frameTime = (k: number) => (k * tEnd) / (nF - 1);
-  snapshot();
+  if(!accepted)snapshot();
   nextFrame = 1;
   if (!prob.semianalytic) handleEventsAt();
 
@@ -1378,14 +1403,7 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
     // Не допускаем расширения через неаналитический участок или отсутствие
     // прежнего экстерьера: из него и берутся все входящие средние.
     if((next.start<oldA&&!ext.left.length)||(next.end>oldB&&!ext.right.length))return false;
-    const totals=(r:Region):V4=>{
-      if(r.passive)return [...r.Q];
-      const q:V4=[0,0,0,0];
-      for(let j=0;j<r.n;j++)for(let k=0;k<4;k++)q[k]+=(r.xs[j+1]-r.xs[j])*r.U[4*j+k];
-      return q;
-    };
-    const sum=(rs:Region[])=>rs.reduce((q,r)=>{const z=totals(r);return q.map((v,k)=>v+z[k]) as V4;},[0,0,0,0] as V4);
-    const oldQ=sum(regions);
+    const oldQ=regionTotals(regions);
     const make=(a:number,b:number,nodes:import('./semianalytic.ts').SpatialNode[],wl:V4,wr:V4):Region=>{
       const len=b-a;
       if(len<=1e-14)return passive(wl,wr);
@@ -1447,13 +1465,13 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
       regions.splice(regions.length-1,1,...extRegs);
       fronts.push(...rightF);
     }
-    for(const w of captured){shockDiss+=w.dissipation*Math.max(0,t-analytic.diagnostics.until);if(w.kind==='shock')captures.push({wave:w,time:t});}
+    for(const w of captured){shockDiss+=w.dissipation*Math.max(0,t-numericalStart);if(w.kind==='shock')captures.push({wave:w,time:t});}
     windowChecks.capturedFronts+=leftF.length+rightF.length;
     next.maxCutDeviation=old.maxCutDeviation;
     window=next;xMin=next.start;xMax=next.end;externalWaves=nextExternal;
     local=!!(next.leftCut||next.rightCut);
     for(let j=0;j<regions.length;j++)normalize(j);
-    const q=sum(regions),res=Math.hypot(...q.map((v,k)=>v-oldQ[k]-added[k]));
+    const q=regionTotals(regions),res=Math.hypot(...q.map((v,k)=>v-oldQ[k]-added[k]));
     windowChecks.maxRemapResidual=Math.max(windowChecks.maxRemapResidual,res);
     windowChecks.expansions++;windowChecks.minWidth=Math.min(windowChecks.minWidth,xMax-xMin);
     windowChecks.maxWidth=Math.max(windowChecks.maxWidth,xMax-xMin);
@@ -1469,17 +1487,18 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
       const next=moving&&window
         ?interactionWindow(analytic!,mat,prob.pulses,L,target.t1,pad,window,true)
         :target.window;
+      if(accepted)next.t0=numericalStart;
       if(!growWindow(next)){stopAt('front','Не удалось консервативно расширить причинную область',xMin);return;}
       slabIndex++;
     }
   };
   if (prob.semianalytic) {
     const a = analytic!;
-    const tt = a.diagnostics.until;
-    initialAnalyticUntil = tt;
+    const tt = numericalStart;
+    initialAnalyticUntil = a.diagnostics.until;
     if (tt > 0) {
       const makeFrame = (time: number): HybridFrame => {
-        const nodes = analyticNodes(a, time, L);
+        const nodes = semiProfileAt(a,time);
         const b = analyticBoundaryIntegrals(a, mat, time);
         return {t:time, ub:b.ub, ub3:b.ub3,
           xs:Float64Array.from(nodes.map(n=>n.x)),
@@ -1495,8 +1514,13 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
       }
       // Кадр в точный момент перехода, даже если он между временными слоями вывода.
       if (frames.at(-1)!.t < tt-1e-13) frames.push(makeFrame(tt));
+      if(accepted && !frames.some(f=>Math.abs(f.t-a.diagnostics.until)<1e-13)){
+        const i=frames.findIndex(f=>f.t>a.diagnostics.until);
+        frames.splice(i,0,makeFrame(a.diagnostics.until));
+      }
       t=tt;
-      const b=analyticBalances(a,mat,t,L);
+      const nodes=semiProfileAt(a,t);
+      const b=analyticBalances(a,mat,t,L,nodes);
       ub=b.ub; ub3=b.ub3; work=b.work; shockDiss=b.shockDiss;
       const last=a.launches.at(-1);
       dCur=last?.d??0; hCur=last?.h??0;
@@ -1524,8 +1548,7 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
       // Одновременное касание может дать одинаковые координаты округлённо.
       for(let i=1;i<fronts.length;i++) fronts[i].x=Math.max(fronts[i-1].x,fronts[i].x);
       maxFronts=Math.max(fronts.length,...frames.map(f=>f.fronts.length));
-      const nodes=analyticNodes(a,t,L);
-      regions=Array.from({length:fronts.length+1},(_,i)=>{
+      regions=accepted && tt===tEnd ? [] : Array.from({length:fronts.length+1},(_,i)=>{
         const l=leftWall(i),r=rightWall(i);
         if(r-l<0.5*h) {
           const q=analyticAverage(nodes,l,r);
@@ -1539,6 +1562,18 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
         normalize(i);
         const r=regions[i];
         if(!r.passive)for(let j=0;j<r.n;j++)r.U.set(analyticAverage(nodes,r.xs[j],r.xs[j+1]),4*j);
+      }
+      if(accepted && t<tEnd){
+        const mean=analyticAverage(nodes,xMin,xMax),q=regionTotals(regions);
+        const residual=Math.hypot(...q.map((v,k)=>v-mean[k]*(xMax-xMin)));
+        accepted.checks.handoffResidual=residual;
+        if(!(residual<=1e-12*Math.max(1e-9,Math.hypot(...q)))){
+          const control=run({...prob,meshlessFans:false},L,tEnd,onProgress,undefined,a);
+          control.meshless={...accepted.checks,start:a.diagnostics.until,end:a.diagnostics.until,
+            steps:0,reason:'Перенос на сетку не прошёл проверку четырёх интегралов'};
+          return control;
+        }
+        for(const front of fronts){closeSeg(front);front.segX=front.x;front.segT=t;}
       }
       // На полностью аналитическом интервале проекция на сетку нужна
       // только для общего формата решателя. Балансы считаются по профилю.
@@ -2157,8 +2192,8 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
     const e=exteriorIntegrals(window,U0,mat,t,L);
     kin+=e.kin;kin3+=e.kin3;en+=e.energy;shockDiss+=e.dissipation;
   }
-  if (analytic && steps===0 && t===analytic.diagnostics.until) {
-    const b=analyticBalances(analytic,mat,t,L);
+  if (analytic && steps===0 && t===numericalStart) {
+    const b=analyticBalances(analytic,mat,t,L,semiProfileAt(analytic,t));
     kin=b.kinematicError-ub; kin3=b.shearKinematicError-ub3; en=b.energyGain;
   }
   void merges;
@@ -2186,6 +2221,7 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
     fallbackFaces,
     initialAnalyticUntil,
     analytic: analytic?.diagnostics,
+    meshless: patch?.checks,
     interactionWindow: window,
     recoveryChecks:recoverFans?recoveryChecks:undefined,
     topologyChecks:topology?topologyChecks:undefined,
