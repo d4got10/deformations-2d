@@ -1,0 +1,62 @@
+[
+  {
+    "family": "slow",
+    "cfl": 0.35,
+    "age": 0.0012743504421205197,
+    "meanError": 2.640625185079457e-7,
+    "steps": 30,
+    "exit": "causal-boundary",
+    "maxConservation": 1.975603347515545e-20,
+    "maxEnergy": 4.4424820788699917e-7
+  },
+  {
+    "family": "slow",
+    "cfl": 0.175,
+    "age": 0.0012743504421205197,
+    "meanError": 2.6406251851530877e-7,
+    "steps": 60,
+    "exit": "causal-boundary",
+    "maxConservation": 1.5891746739565033e-20,
+    "maxEnergy": 2.2234115363312972e-7
+  },
+  {
+    "family": "slow",
+    "cfl": 0.7,
+    "age": 0.0012743504421205197,
+    "meanError": 2.640684367262317e-7,
+    "steps": 15,
+    "exit": "causal-boundary",
+    "maxConservation": 1.3122177993619563e-20,
+    "maxEnergy": 8.707418953815568e-7
+  },
+  {
+    "family": "fast",
+    "cfl": 0.35,
+    "age": 0.0001789175028394633,
+    "meanError": 1.0353805048752984e-7,
+    "steps": 30,
+    "exit": "causal-boundary",
+    "maxConservation": 3.0832464679262277e-21,
+    "maxEnergy": 0.0000011238972192762502
+  },
+  {
+    "family": "fast",
+    "cfl": 0.175,
+    "age": 0.0001789175028394633,
+    "meanError": 1.0353805061338473e-7,
+    "steps": 60,
+    "exit": "causal-boundary",
+    "maxConservation": 2.610730880515246e-21,
+    "maxEnergy": 5.719513069246966e-7
+  },
+  {
+    "family": "fast",
+    "cfl": 0.7,
+    "age": 0.0001789175028394633,
+    "meanError": 1.0353979494101945e-7,
+    "steps": 15,
+    "exit": "causal-boundary",
+    "maxConservation": 1.8460655094654566e-21,
+    "maxEnergy": 0.000001461005441647383
+  }
+]

@@ -19,16 +19,17 @@ const flux=(w:WaveState):WaveState=>{
 const born=.17, plan=planAnalytic({...RESEARCH_DEMO,material},1);
 const initial=analyticNodes(plan,born,1);
 
-const known=plan.diagnostics.waves.filter(w=>w.kind==='fan').flatMap(w=>{
+const fanStudies=plan.diagnostics.waves.filter(w=>w.kind==='fan').flatMap(w=>{
   const lo=analyticPosition(w,w.lo,born), hi=analyticPosition(w,w.hi,born);
-  return [12,24,48].map(n=>{
+  const sampling=[{n:12,cfl:.35},{n:24,cfl:.35},{n:48,cfl:.35},{n:24,cfl:.175},{n:24,cfl:.7}];
+  return sampling.map(({n,cfl})=>{
     const xs=Float64Array.from({length:n+1},(_,i)=>lo+(.02+.96*i/n)*(hi-lo));
     const sample=(time:number)=>{
       const nodes=time===born?initial:analyticNodes(plan,time,1);
       return Float64Array.from(Array.from({length:n},(_,i)=>analyticAverage(nodes,xs[i],xs[i+1])).flat());
     };
     const mesh={xs,U:sample(born),n,passive:false};
-    const baseDt=.35*(xs[1]-xs[0])/bound;
+    const baseDt=cfl*(xs[1]-xs[0])/bound;
     const atAge=.12*(xs[n]-xs[0])/bound;
     const [fit]=prepareRecoveredWaves(material,xs,mesh.U,baseDt,bound,flux).waves;
     if(!fit) throw Error('Не восстановлен эталон '+w.fam);
@@ -56,9 +57,16 @@ const known=plan.diagnostics.waves.filter(w=>w.kind==='fan').flatMap(w=>{
     }
     const comparison=history.find(p=>Math.abs(p.age-atAge)<1e-13);
     if(!comparison) throw Error('Сравниваемый возраст не достигнут '+w.fam+' '+n+' '+life.reason);
-    return {family:w.fam,n,atAge,errorAtAge:comparison.meanError,reason:life.reason,history};
+    return {family:w.fam,n,cfl,atAge,errorAtAge:comparison.meanError,reason:life.reason,history};
   });
 });
+
+const known=fanStudies.filter(p=>p.cfl===.35).map(({cfl,...result})=>result);
+const temporal=fanStudies.filter(p=>p.n===24).map(p=>({
+  family:p.family,cfl:p.cfl,age:p.atAge,meanError:p.errorAtAge,steps:p.history.length,exit:p.reason,
+  maxConservation:Math.max(...p.history.map(q=>q.conservation)),maxEnergy:Math.max(...p.history.map(q=>q.energy)),
+}));
+writeFileSync(new URL('wave-continuation-timestep.json',destination),JSON.stringify(temporal,null,2)+'\n');
 
 function energyResidual(r:HybridResult){return (r.work-r.energyGain-r.shockDissipation)/r.work;}
 function describe(r:HybridResult){
