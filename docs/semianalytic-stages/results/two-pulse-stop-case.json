@@ -1,0 +1,50 @@
+{
+  "method": "semianalytic",
+  "problem": {
+    "semianalytic": true,
+    "interactionMode": "characteristic",
+    "fanRecovery": false,
+    "meshlessFans": false,
+    "material": {
+      "lambda": 0.3380281690140845,
+      "mu": 0.33098591549295775,
+      "nu": 0.147887323943662,
+      "alpha": 0.08450704225352113,
+      "beta": -0.02112676056338028
+    },
+    "F0": [
+      0,
+      0,
+      0
+    ],
+    "pulses": [
+      {
+        "start": 0,
+        "duration": 0.08,
+        "d": 0.002,
+        "h": 0.002
+      },
+      {
+        "start": 0.185,
+        "duration": 0.004,
+        "d": 0.001,
+        "h": 0
+      }
+    ],
+    "tEnd": 2,
+    "frames": 601,
+    "cellsPerL": 400,
+    "maxCells": 2400,
+    "untilQuiet": false,
+    "fanStep": 0.00025,
+    "smoothMethod": "characteristics",
+    "length": 2.5
+  },
+  "materialInput": {
+    "lambda": 4.8,
+    "mu": 4.7,
+    "nu": 2.1,
+    "alpha": 1.2,
+    "beta": -0.3
+  }
+}

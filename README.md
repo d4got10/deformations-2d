@@ -46,6 +46,7 @@ npm run build && npm run e2e
 - [docs/PLAN.md](docs/PLAN.md) — план и структура кода
 - [docs/VERIFICATION.md](docs/VERIFICATION.md) — методика проверки и открытые вопросы к тексту диссертации
 - [docs/VERIFICATION_RESULTS.md](docs/VERIFICATION_RESULTS.md) — сгенерированные таблицы сверки
+- [Два импульса в материале 2](docs/semianalytic-stages/two-pulse-stop.md) — проверка сопровождения слабого скачка и сеточный профиль до t = 2
 - `sources/disser.pdf` — текст диссертации (скан)
 
 ### Расчётные случаи и строгий режим характеристик

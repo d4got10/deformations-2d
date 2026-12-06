@@ -153,7 +153,7 @@ export interface HybridResult {
   birthChecks?: { scans:number; compressionPairs:number; singularPairs:number; candidates:number; promoted:number; rejected:number;
     minPredictedCrossing?:number; last?:BirthCandidate };
   /** Диагностика только принятых шагов характеристического сопровождения фронтов. */
-  frontChecks?: { fits: number; sonicFits: number; maxRHResidual: number; maxSonicResidual: number; minDissipationMargin: number };
+  frontChecks?: { fits: number; sonicFits: number; maxStepHalvings: number; maxRHResidual: number; maxSonicResidual: number; minDissipationMargin: number };
 }
 
 /** Волна, родившаяся в точной задаче. */
@@ -390,6 +390,7 @@ function solveIndependent(prob:HybridProblem,L:number,plan:AnalyticPlan,componen
       cellUpdates:wc.reduce((s,c)=>s+c.cellUpdates,0),peakCells:wc.reduce((s,c)=>s+c.peakCells,0),
       minWidth:Math.min(...wc.map(c=>c.minWidth)),maxWidth:Math.max(...wc.map(c=>c.maxWidth)),maxRemapResidual:Math.max(...wc.map(c=>c.maxRemapResidual))},
     frontChecks:{fits:fc.reduce((s,c)=>s+c.fits,0),sonicFits:fc.reduce((s,c)=>s+c.sonicFits,0),
+      maxStepHalvings:Math.max(...fc.map(c=>c.maxStepHalvings)),
       maxRHResidual:Math.max(...fc.map(c=>c.maxRHResidual)),maxSonicResidual:Math.max(...fc.map(c=>c.maxSonicResidual)),
       minDissipationMargin:fc.some(c=>c.fits)?Math.min(...fc.filter(c=>c.fits).map(c=>c.minDissipationMargin)):0},
     birthChecks:{scans:bc.reduce((s,c)=>s+c.scans,0),compressionPairs:bc.reduce((s,c)=>s+c.compressionPairs,0),singularPairs:bc.reduce((s,c)=>s+c.singularPairs,0),
@@ -442,7 +443,7 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
   const recoveryChecks:NonNullable<HybridResult['recoveryChecks']>={candidates:0,accepted:0,recoveredCellUpdates:0,
     maxFitResidual:0,maxCellResidual:0,maxIntegralResidual:0,maxTransportResidual:0,maxEnergyResidual:0,centered:0,families:[0,0,0,0]};
   let fallbackFaces = 0;
-  const frontChecks = { fits: 0, sonicFits: 0, maxRHResidual: 0, maxSonicResidual: 0, minDissipationMargin: Infinity };
+  const frontChecks = { fits: 0, sonicFits: 0, maxStepHalvings: 0, maxRHResidual: 0, maxSonicResidual: 0, minDissipationMargin: Infinity };
   const c = { m: mat, continuousFans: characteristic };
   const N = Math.max(8,Math.min(Math.round((prob.cellsPerL??400)*width),prob.maxCells??Infinity));
   const h = width/N;
@@ -1036,11 +1037,11 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
     return true;
   };
   let frontReason = '';
-  let extinct = false;
+  let fitFailure = { extinct: false, lostBranch: false };
   let rejectedTraces: { left: State; right: State } | undefined;
   const solveFront = (f: HFront, wL: V4, wR: V4): boolean => {
     frontReason = f.sonic ? 'Ньютон не сошёлся на условиях Ранкина–Гюгонио и касания веера' : 'Ньютон не сошёлся на условиях Ранкина–Гюгонио';
-    extinct = false;
+    fitFailure = { extinct: false, lostBranch: false };
     rejectedTraces = undefined;
     const eL = eig(wL);
     const eR = eig(wR);
@@ -1115,14 +1116,16 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
     // расчёта остаётся уже половины ячейки; иначе его ведёт сетка.
     const G = z[ig];
     if (Math.sign(G) !== (f.m >= 2 ? 1 : -1) || Math.abs(G - f.G) > 0.02 * Math.abs(f.G)) {
+      fitFailure.lostBranch = true;
       frontReason = 'Скорость фронта изменилась более допуска продолжения ветви или сменила знак';
       return false;
     }
     if (f.kind === 'simple' && !thin(fanSpread(wm, wp, f.m), f.born)) return false;
     if (Math.hypot(wp[0] - wm[0], wp[1] - wm[1]) < trackTol) {
       // Не принимать вырожденный (нулевой) корень Ньютона вместо конечного скачка.
-      extinct = !characteristic || strengthF(f) <= 2*trackTol;
-      frontReason = extinct ? 'Скачок меньше численного порога выделения' : 'Ньютон перешёл к нулевому скачку из ненулевого фронта';
+      fitFailure.extinct = !characteristic || strengthF(f) <= 2*trackTol;
+      fitFailure.lostBranch = !fitFailure.extinct;
+      frontReason = fitFailure.extinct ? 'Скачок меньше численного порога выделения' : 'Ньютон перешёл к нулевому скачку из ненулевого фронта';
       return false;
     }
     if (characteristic && f.kind === 'shock') {
@@ -1774,12 +1777,17 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
         if(!ok && characteristic && f.sonic) {
           const old={G:f.G,wm:f.wm,wp:f.wp,sonic:f.sonic};
           const why=frontReason, traces=rejectedTraces;
-          const weak: boolean = extinct;
+          const attachedFailure = fitFailure;
           f.sonic=undefined;
           ok=solveFront(f,incoming(f,i,-1,dt),incoming(f,i+1,1,dt));
           // Отрыв от веера допустим лишь при сжимающей волне Лакса.
           if(ok && (sigma(eig(f.wm),f.m)<f.G-2e-8 || sigma(eig(f.wp),f.m)>f.G+2e-8))ok=false;
-          if(!ok){Object.assign(f,old);frontReason=why;rejectedTraces=traces;extinct=weak;}
+          if (!ok) {
+            Object.assign(f, old);
+            frontReason = why;
+            rejectedTraces = traces;
+            fitFailure = attachedFailure;
+          }
         }
         if (!ok) {
           failedInput = { left: toState(wl), right: toState(wr) };
@@ -1788,7 +1796,11 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
         }
       }
       if (failed >= 0) {
-        if (characteristic && !extinct && refinements < 6 && dt > 1e-12) {
+        // При срыве на другую ветвь шаг по CFL может оставаться слишком
+        // большим для слабого фронта даже после шести делений. Уточняем
+        // входящие характеристики, не ослабляя проверок на самом скачке.
+        const maxRefinements = fitFailure.lostBranch ? 18 : 6;
+        if (characteristic && !fitFailure.extinct && refinements < maxRefinements && dt > 1e-12) {
           // Сначала пробуем меньший шаг, не изменяя исходное состояние.
           restoreFronts();
           dt *= 0.5;
@@ -1817,7 +1829,7 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
     }
     if (failed >= 0) {
       const ff = fronts[failed];
-      if (characteristic && !extinct) {
+      if (characteristic && !fitFailure.extinct) {
         restoreFronts();
         if (t!==restructureT) { restructureT=t; restructureCount=0; }
         // Не перестраивать фронт по вырожденному корню Ньютона; сохранение
@@ -1839,6 +1851,7 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
       continue;
     }
 
+    if (characteristic && dt > 0) frontChecks.maxStepHalvings = Math.max(frontChecks.maxStepHalvings, refinements);
     if (characteristic) fronts.forEach((f,i)=>{
       const old=previous[i];
       if(old.sonic && !f.sonic){
