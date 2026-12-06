@@ -46,6 +46,7 @@ npm run build && npm run e2e
 - [docs/PLAN.md](docs/PLAN.md) — план и структура кода
 - [docs/VERIFICATION.md](docs/VERIFICATION.md) — методика проверки и открытые вопросы к тексту диссертации
 - [docs/VERIFICATION_RESULTS.md](docs/VERIFICATION_RESULTS.md) — сгенерированные таблицы сверки
+- [Подвижные границы восстановленной волны и независимые сетки](docs/semianalytic-stages/14-adaptive-blocks.md) — карта до и после изменения, сопряжение сеток и измеренные затраты
 - [Продолжение восстановленной простой волны](docs/semianalytic-stages/13-wave-continuation.md) — шаблон, карта и контроль энергетического баланса
 - [Два импульса в материале 2](docs/semianalytic-stages/two-pulse-stop.md) — составная медленная волна и сравнение четырёх полей при t = 2
 - `sources/disser.pdf` — текст диссертации (скан)

@@ -1,0 +1,183 @@
+{
+  "node": "v24.22.3",
+  "platform": "linux",
+  "samples": [
+    {
+      "name": "wave",
+      "repeat": 0,
+      "mode": "off",
+      "ms": 2720.383233,
+      "maxRSSKiB": 200556,
+      "meshBytes": 12224,
+      "steps": 493
+    },
+    {
+      "name": "wave",
+      "repeat": 0,
+      "mode": "on",
+      "ms": 2374.029176,
+      "maxRSSKiB": 182816,
+      "meshBytes": 12224,
+      "steps": 493
+    },
+    {
+      "name": "wave",
+      "repeat": 1,
+      "mode": "on",
+      "ms": 2429.459025,
+      "maxRSSKiB": 193340,
+      "meshBytes": 12224,
+      "steps": 493
+    },
+    {
+      "name": "wave",
+      "repeat": 1,
+      "mode": "off",
+      "ms": 2340.924766,
+      "maxRSSKiB": 162036,
+      "meshBytes": 12224,
+      "steps": 493
+    },
+    {
+      "name": "wave",
+      "repeat": 2,
+      "mode": "off",
+      "ms": 2273.556271,
+      "maxRSSKiB": 186160,
+      "meshBytes": 12224,
+      "steps": 493
+    },
+    {
+      "name": "wave",
+      "repeat": 2,
+      "mode": "on",
+      "ms": 2587.5183880000004,
+      "maxRSSKiB": 201932,
+      "meshBytes": 12224,
+      "steps": 493
+    },
+    {
+      "name": "disjoint",
+      "repeat": 0,
+      "mode": "off",
+      "ms": 6588.390983,
+      "maxRSSKiB": 149592,
+      "meshBytes": 2080,
+      "steps": 42
+    },
+    {
+      "name": "disjoint",
+      "repeat": 0,
+      "mode": "on",
+      "ms": 6673.729142,
+      "maxRSSKiB": 149816,
+      "meshBytes": 896,
+      "steps": 58
+    },
+    {
+      "name": "disjoint",
+      "repeat": 1,
+      "mode": "on",
+      "ms": 6667.540515999999,
+      "maxRSSKiB": 149956,
+      "meshBytes": 896,
+      "steps": 58
+    },
+    {
+      "name": "disjoint",
+      "repeat": 1,
+      "mode": "off",
+      "ms": 7313.4103509999995,
+      "maxRSSKiB": 150500,
+      "meshBytes": 2080,
+      "steps": 42
+    },
+    {
+      "name": "disjoint",
+      "repeat": 2,
+      "mode": "off",
+      "ms": 6631.2736,
+      "maxRSSKiB": 150292,
+      "meshBytes": 2080,
+      "steps": 42
+    },
+    {
+      "name": "disjoint",
+      "repeat": 2,
+      "mode": "on",
+      "ms": 6521.759915,
+      "maxRSSKiB": 149360,
+      "meshBytes": 896,
+      "steps": 58
+    },
+    {
+      "name": "topology",
+      "repeat": 0,
+      "mode": "off",
+      "ms": 7611.12766,
+      "maxRSSKiB": 150588,
+      "meshBytes": 2632,
+      "steps": 104
+    },
+    {
+      "name": "topology",
+      "repeat": 0,
+      "mode": "on",
+      "ms": 7285.232650999999,
+      "maxRSSKiB": 152824,
+      "meshBytes": 2632,
+      "steps": 175,
+      "join": {
+        "time": 0.2072,
+        "components": 2,
+        "residual": 2.710505431213761e-20
+      }
+    },
+    {
+      "name": "topology",
+      "repeat": 1,
+      "mode": "on",
+      "ms": 7113.305257,
+      "maxRSSKiB": 153624,
+      "meshBytes": 2632,
+      "steps": 175,
+      "join": {
+        "time": 0.2072,
+        "components": 2,
+        "residual": 2.710505431213761e-20
+      }
+    },
+    {
+      "name": "topology",
+      "repeat": 1,
+      "mode": "off",
+      "ms": 7309.400712,
+      "maxRSSKiB": 150864,
+      "meshBytes": 2632,
+      "steps": 104
+    },
+    {
+      "name": "topology",
+      "repeat": 2,
+      "mode": "off",
+      "ms": 7432.8041140000005,
+      "maxRSSKiB": 150908,
+      "meshBytes": 2632,
+      "steps": 104
+    },
+    {
+      "name": "topology",
+      "repeat": 2,
+      "mode": "on",
+      "ms": 6893.597796,
+      "maxRSSKiB": 152740,
+      "meshBytes": 2632,
+      "steps": 175,
+      "join": {
+        "time": 0.2072,
+        "components": 2,
+        "residual": 2.710505431213761e-20
+      }
+    }
+  ]
+}

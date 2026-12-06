@@ -30,3 +30,33 @@ export function constantGaps(xs:Float64Array,U:Float64Array,guard:number):Consta
   }
   return out;
 }
+
+/** Interior faces of a locally uniform mesh. Replace a plateau's core by one
+ * finite volume. Three nominal cell widths on each side cover the reconstruction
+ * stencil and the maximum travel (.8h) until the mesh is reconsidered. */
+export function plateauFaces(xs:Float64Array,U:Float64Array,h:number,j0:number,j1:number):number[]|undefined {
+  const n=xs.length-1;
+  if(n<3 || j1-j0<6)return;
+  const runs:{first:number;last:number}[]=[];
+  for(let i=0;i<n;){
+    let j=i+1;
+    while(j<n && [0,1,2,3].every(k=>Math.abs(U[4*j+k]-U[4*i+k])<=
+      2e-14*Math.max(1e-8,Math.abs(U[4*i+k]))))j++;
+    if(j-i>=3){
+      const first=Math.ceil(xs[i]/h+3),last=Math.floor(xs[j]/h-3);
+      if(last>first+1)runs.push({first,last});
+    }
+    i=j;
+  }
+  if(!runs.length)return;
+  const faces:number[]=[];
+  let run=0;
+  for(let j=j0;j<=j1;j++){
+    if(run<runs.length && j===runs[run].first){
+      faces.push(j*h);
+      j=runs[run++].last;
+    }
+    faces.push(j*h);
+  }
+  return faces;
+}

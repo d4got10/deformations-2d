@@ -28,6 +28,12 @@ it('ведёт оба известных веера по одной кривой
     const first=owner.advance(material,[mesh],t,dt,bound,flux,()=>false).waves[0][0];
     expect(first).toBeDefined();
     const track=owner.active[0], curve=track.patch.profile;
+    const moving=advanceProfile(material,mesh,track,t,dt,bound,flux,()=>false,true);
+    if(typeof moving==='string')throw Error(moving);
+    const disturbed={...mesh,U:mesh.U.slice()};
+    disturbed.U[4*(moving.first-1)+2]+=.02;
+    expect(advanceProfile(material,disturbed,track,t,dt,bound,flux,()=>false,true)).toBe('trace');
+    expect(advanceProfile(material,mesh,track,t,dt,bound,flux,j=>j===moving.last+1,true)).toBe('neighbour');
     let step=first;
     const initialAmplitude=Math.hypot(...curve.nodes[0].w.map((v,k)=>v-curve.nodes.at(-1)!.w[k]));
     for(let i=0;i<9;i++){

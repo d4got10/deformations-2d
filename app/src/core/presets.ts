@@ -117,3 +117,10 @@ export const CONTINUATION_DEMO = {
   tEnd: 0.28,
   viewDepth: 0.32,
 };
+
+export const ADAPTIVE_BLOCKS_DEMO = {
+  ...CONTINUATION_DEMO,
+  pulseName: 'Подвижные границы восстановленной волны',
+  tEnd: .35,
+  viewDepth: .34,
+};

@@ -13,7 +13,7 @@ import { profileAt, solveImpact } from '../core/impact.ts';
 import { type Material, normalize } from '../core/material.ts';
 import { type Vec3, traction } from '../core/material1d.ts';
 import { calculationRegions, regionAt, numericPatchesAt, recoveredAt, regionSlice, frontPositions, REGION_NAMES, type RegionGeometry, type RegionKind, type CalculationMarker } from '../core/calculationRegions.ts';
-import { MATERIAL_1, MATERIAL_2, RESEARCH_DEMO, TOPOLOGY_DEMO, SLOW_COMPOUND_DEMO, FAN_RECOVERY_DEMO, CONTINUATION_DEMO } from '../core/presets.ts';
+import { MATERIAL_1, MATERIAL_2, RESEARCH_DEMO, TOPOLOGY_DEMO, SLOW_COMPOUND_DEMO, FAN_RECOVERY_DEMO, CONTINUATION_DEMO, ADAPTIVE_BLOCKS_DEMO } from '../core/presets.ts';
 import { fmt, lineChart } from './charts.ts';
 import { type PlotSeries, type SharedX, createProfilePlot } from './profilePlot.ts';
 
@@ -52,6 +52,7 @@ const MATERIALS: Record<string, { material: Material; F0: Vec3 }> = {
 
 const PULSE_PRESETS: Record<string, Pulse[]> = {
   [RESEARCH_DEMO.pulseName]: RESEARCH_DEMO.pulses,
+  [ADAPTIVE_BLOCKS_DEMO.pulseName]: ADAPTIVE_BLOCKS_DEMO.pulses,
   [CONTINUATION_DEMO.pulseName]: CONTINUATION_DEMO.pulses,
   [SLOW_COMPOUND_DEMO.pulseName]: SLOW_COMPOUND_DEMO.pulses,
   [TOPOLOGY_DEMO.pulseName]: TOPOLOGY_DEMO.pulses,
@@ -140,6 +141,7 @@ const st = {
   interactionMode: 'characteristic' as 'characteristic'|'dynamic'|'fixed',
   fanRecovery:false,
   fanContinuation:false,
+  adaptiveBlocks:false,
   meshlessFans:false,
   captureShearFan:true,
   hyb: null as HybridResult | null,
@@ -246,7 +248,7 @@ function buildControls() {
   pre.addEventListener('change', () => {
     if (!pre.value) return;
     st.pulses = PULSE_PRESETS[pre.value].map((p) => ({ ...p }));
-    const demo=[RESEARCH_DEMO,TOPOLOGY_DEMO,FAN_RECOVERY_DEMO,SLOW_COMPOUND_DEMO,CONTINUATION_DEMO].find(d=>pre.value===d.pulseName);
+    const demo=[RESEARCH_DEMO,TOPOLOGY_DEMO,FAN_RECOVERY_DEMO,SLOW_COMPOUND_DEMO,CONTINUATION_DEMO,ADAPTIVE_BLOCKS_DEMO].find(d=>pre.value===d.pulseName);
     if (demo) {
       applyMaterial(demo.materialName);
       st.tBase=demo.tEnd;
@@ -257,7 +259,8 @@ function buildControls() {
       windowSel.value=st.interactionMode;
       st.captureShearFan=true;captureCb.checked=true;
       st.meshlessFans=false;meshlessCb.checked=false;
-      st.fanContinuation=demo===CONTINUATION_DEMO;continuationCb.checked=st.fanContinuation;
+      st.fanContinuation=demo===CONTINUATION_DEMO||demo===ADAPTIVE_BLOCKS_DEMO;continuationCb.checked=st.fanContinuation;
+      st.adaptiveBlocks=demo===ADAPTIVE_BLOCKS_DEMO||demo===TOPOLOGY_DEMO;blocksCb.checked=st.adaptiveBlocks;
       st.fanRecovery=demo===FAN_RECOVERY_DEMO||st.fanContinuation;recoveryCb.checked=st.fanRecovery;
       st.untilQuiet=false;
       st.field=st.fanRecovery?'p':'s';
@@ -332,8 +335,16 @@ function buildControls() {
   recoveryLabel.append(recoveryCb,'восстанавливать простые волны (эксп.)');fsN.appendChild(recoveryLabel);
   const continuationLabel=document.createElement('label');continuationLabel.className='check';
   const continuationCb=document.createElement('input');continuationCb.type='checkbox';continuationCb.id='s-fan-continuation';
-  continuationCb.addEventListener('change',()=>{st.fanContinuation=continuationCb.checked;schedule();});
+  continuationCb.addEventListener('change',()=>{
+    st.fanContinuation=continuationCb.checked;
+    if(st.fanContinuation){st.adaptiveBlocks=true;blocksCb.checked=true;}
+    schedule();
+  });
   continuationLabel.append(continuationCb,'продолжать сохранённый профиль по характеристикам');fsN.appendChild(continuationLabel);
+  const blocksLabel=document.createElement('label');blocksLabel.className='check';
+  const blocksCb=document.createElement('input');blocksCb.type='checkbox';blocksCb.id='s-adaptive-blocks';
+  blocksCb.addEventListener('change',()=>{st.adaptiveBlocks=blocksCb.checked;schedule();});
+  blocksLabel.append(blocksCb,'вести границы простой волны и разрежать сетку');fsN.appendChild(blocksLabel);
   const meshlessLabel=document.createElement('label');meshlessLabel.className='check';
   const meshlessCb=document.createElement('input');meshlessCb.type='checkbox';meshlessCb.id='s-meshless-fans';
   meshlessCb.addEventListener('change',()=>{st.meshlessFans=meshlessCb.checked;schedule();});
@@ -377,6 +388,7 @@ function buildControls() {
     captureCb.disabled = st.method !== 'semianalytic';
     meshlessCb.disabled=st.method!=='semianalytic'||st.interactionMode!=='characteristic';
     recoveryCb.disabled=st.method!=='semianalytic'||st.interactionMode!=='characteristic';
+    blocksCb.disabled=recoveryCb.disabled;
     continuationCb.disabled=recoveryCb.disabled||!st.fanRecovery;
     qcb.checked = !char && st.untilQuiet;
     tEndInput.disabled = !char && st.untilQuiet;
@@ -716,7 +728,7 @@ const HYB_MAX_CELLS = 2400;
 
 function hybridProblem(prob: SeriesProblem) {
   const char = st.method === 'characteristics' || st.method === 'semianalytic';
-  return { semianalytic: st.method === 'semianalytic', interactionMode:st.interactionMode, captureShearFan:st.captureShearFan, fanRecovery:st.fanRecovery, fanContinuation:st.fanRecovery&&st.fanContinuation, meshlessFans:st.meshlessFans && st.interactionMode==='characteristic', material: prob.material, F0: prob.F0, pulses: prob.pulses, tEnd: prob.tEnd, frames: HYB_FRAMES, cellsPerL: st.hybCells, maxCells: HYB_MAX_CELLS,
+  return { semianalytic: st.method === 'semianalytic', interactionMode:st.interactionMode, adaptiveBlocks:st.interactionMode==='characteristic'&&st.adaptiveBlocks, captureShearFan:st.captureShearFan, fanRecovery:st.fanRecovery, fanContinuation:st.fanRecovery&&st.fanContinuation, meshlessFans:st.meshlessFans && st.interactionMode==='characteristic', material: prob.material, F0: prob.F0, pulses: prob.pulses, tEnd: prob.tEnd, frames: HYB_FRAMES, cellsPerL: st.hybCells, maxCells: HYB_MAX_CELLS,
     untilQuiet: char ? false : st.untilQuiet, fanStep: st.fanStep,
     smoothMethod: char ? 'characteristics' as const : 'fv' as const,
     length: char ? Math.max(1, 1.25 * prob.tEnd) : 1 };
@@ -824,8 +836,10 @@ function hybInterp(t: number) {
   const tau0 = tt - f0.t;
   const tau1 = f1.t - tt;
   const { speeds, scale } = hybInfo();
-  const window=st.hyb!.componentWindows?undefined:windowAt(st.hyb!.dynamicWindows,st.hyb!.interactionWindow,tt);
-  const activeSlab=!st.hyb!.componentWindows?slabAt(st.hyb!.dynamicWindows,tt):undefined;
+  const joined=st.hyb!.joinedGrid,components=joined && tt>=joined.time?undefined:st.hyb!.componentWindows;
+  const slabs=joined && tt>=joined.time ? st.hyb!.dynamicWindows?.filter(s=>s.component===undefined) : st.hyb!.dynamicWindows;
+  const window=components?undefined:windowAt(slabs,st.hyb!.interactionWindow,tt);
+  const activeSlab=components?undefined:slabAt(slabs,tt);
   const ordinaryGaps=activeSlab&&tt<=activeSlab.t1+1e-13?activeSlab.gaps:undefined;
   const inFanPatch=!!st.hyb!.meshless?.steps&&tt<=st.hyb!.meshless!.end;
   const outer=!inFanPatch&&window&&tt>=window.t0?exteriorNodes(window,[st.F0[0],st.F0[2],0,0],tt,st.hyb!.xView):undefined;
@@ -835,7 +849,7 @@ function hybInterp(t: number) {
   });
   const lf=outer?.left.length?outerFrame(outer.left):undefined;
   const rf=outer?.right.length?outerFrame(outer.right):undefined;
-  const owners=st.hyb!.componentWindows?.map((c,i,all)=>{
+  const owners=components?.map((c,i,all)=>{
     const a=i?(all[i-1].window.end+c.window.start)/2:0;
     const b=i+1<all.length?(c.window.end+all[i+1].window.start)/2:st.hyb!.xView;
     const w=tt>=c.slabs[0].t0?windowAt(c.slabs,c.window,tt):undefined;
@@ -1064,10 +1078,12 @@ function renderStatus() {
           (win.maxCutDeviation===undefined?'':` Макс. невязка следа искусственного среза: ${win.maxCutDeviation.toExponential(2)}.`));
       }
       if(hy.componentWindows)add('info','Независимых причинных областей: '+hy.componentWindows.length+'. '+hy.componentWindows.map(c=>'['+fmt(c.window.start,5)+', '+fmt(c.window.end,5)+']').join('; ')+'.');
+      if(hy.joinedGrid)add('info',`При t = ${fmt(hy.joinedGrid.time,6)} независимые сетки сопряжены. Невязка четырёх интегралов ${hy.joinedGrid.residual.toExponential(2)}.`);
       if(hy.multiAttempt?.failure)add('warn','Раздельный расчёт не принят: '+hy.multiAttempt.failure+'. Использовано единое причинное окно.');
       const wc=hy.windowChecks;
       if(wc&&hy.dynamicWindows?.length)add('info',
         `Растущая область: ${hy.dynamicWindows.length} временных слоёв, расширений ${wc.expansions}, подхвачено физических разрывов ${wc.capturedFronts}. Ширина от ${fmt(wc.minWidth,5)} до ${fmt(wc.maxWidth,5)}; максимум ячеек ${wc.peakCells}, ячеек×шагов ${wc.cellUpdates}. Макс. невязка переноса ${wc.maxRemapResidual.toExponential(2)}.`);
+      if(st.adaptiveBlocks && hy.meshStorage)add('info',`Хранение текущей сетки: максимум ${hy.meshStorage.peakCells} ячеек, ${(hy.meshStorage.peakBytes/1024).toFixed(1)} КиБ координат и средних.`);
       const mc=hy.movingChecks;
       if(mc)add('info',`Подвижные границы: сегментов характеристик ${mc.segments}, безопасных неподвижных срезов ${mc.stationary}; невязка x′=λ ${mc.maxResidual.toExponential(2)}, геометрического баланса ${mc.maxGCLResidual.toExponential(2)}.`);
       const tc=hy.topologyChecks;
@@ -1993,7 +2009,11 @@ function drawCalculationRegions(){
     }
   }
   ctx.fillStyle=regionColor('recovered');
-  for(const p of g.recovered)ctx.fillRect(T(p.t0),X(p.end),T(p.t1)-T(p.t0),X(p.start)-X(p.end));
+  for(const p of g.recovered){
+    ctx.beginPath();ctx.moveTo(T(p.t0),X(p.start));ctx.lineTo(T(p.t0),X(p.end));
+    ctx.lineTo(T(p.t1),X(p.endAtEnd??p.end));ctx.lineTo(T(p.t1),X(p.startAtEnd??p.start));
+    ctx.closePath();ctx.fill();
+  }
   // Show actual topology events using a small tick on time axis.
   for(const e of st.hyb?.topologyChecks?.events??[]){
     ctx.strokeStyle=e.kind==='split'?regionColor('fan'):regionColor('numeric');
@@ -2447,7 +2467,11 @@ $('s-export').addEventListener('click', () => {
 buildControls();
 setupXtZoom();
 setupRegionPick();
-compute();
+if(new URLSearchParams(location.search).get('preset')==='adaptive-blocks'){
+  const preset=$('s-pulse-preset') as HTMLSelectElement;
+  preset.value=ADAPTIVE_BLOCKS_DEMO.pulseName;
+  preset.dispatchEvent(new Event('change'));
+}else compute();
 new ResizeObserver(() => drawAll()).observe($('s-scene'));
 new ResizeObserver(() => drawAll()).observe($('s-xt'));
 new ResizeObserver(() => drawCalculationRegions()).observe($('s-regions'));

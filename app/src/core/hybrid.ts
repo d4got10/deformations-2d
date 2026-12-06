@@ -38,11 +38,12 @@ import { profileAt, solveImpact, type ImpactSolution } from './impact.ts';
 import { traceFace, type AcousticMatrix } from './characteristics.ts';
 import { recoverConstant, type ConstantRecovery } from './analyticRecovery.ts';
 import { characteristicCut, movingFlux } from './movingCut.ts';
-import { constantGaps, type ConstantGap } from './constantGaps.ts';
+import { constantGaps, plateauFaces, type ConstantGap } from './constantGaps.ts';
+import { packProfileMeans,unpackProfileMeans,type PackedProfileMeans } from './profileStorage.ts';
 import { WaveContinuation, type Lifetime, type RecoveryStep, type ContinuedStep } from './waveContinuation.ts';
 import { prepareRecoveredWaves, type RecoveredWavePatch } from './simpleWaveRecovery.ts';
 import { scanShockBirth, splitConservedGrid, characteristicSpeeds, type BirthCandidate } from './shockBirth.ts';
-import { interactionWindow, dynamicWindowSchedule, independentComponents, profileIntegrals, exteriorNodes, exteriorTrace, exteriorIntegrals, type InteractionWindow, type WindowSlab, type IndependentComponent } from './interactionWindow.ts';
+import { interactionWindow, dynamicWindowSchedule, independentComponents, causalSeeds, profileIntegrals, exteriorNodes, exteriorTrace, exteriorIntegrals, type InteractionWindow, type WindowSlab, type IndependentComponent } from './interactionWindow.ts';
 import { planAnalytic, analyticNodes, analyticWavesAt, analyticPosition, analyticAverage, analyticBalances, analyticBoundaryIntegrals, type AnalyticDiagnostics, type AnalyticPlan, type AnalyticWave } from './semianalytic.ts';
 
 import {buildFanInteraction, fanInteractionNodes, type FanChecks, type FanOptions} from './fanInteraction.ts';
@@ -81,6 +82,8 @@ export interface HybridProblem {
   /** Experimental recovery of regular expansive simple-wave interiors. */
   fanRecovery?:boolean;
   fanContinuation?:boolean;
+  /** Follow fitted characteristic charts, compress plateaus and subcycle disjoint cones. */
+  adaptiveBlocks?:boolean;
   /** Opt-in characteristic collocation at the first isolated fan–fan event. */
   meshlessFans?:boolean;
   /** Project a verified subcell slow fan/shock onto the local mesh. False keeps a strict stop. */
@@ -143,6 +146,9 @@ export interface HybridResult {
   dynamicWindows?: WindowSlab[];
   movingChecks?:{segments:number;stationary:number;maxResidual:number;maxGCLResidual:number;minSpeed:number;maxSpeed:number};
   waveLifetimes?: Lifetime[];
+  meshStorage?: {peakCells:number; peakBytes:number; cellSteps:number; steps:number; packedCellSteps:number; maxSavedBytes:number};
+  joinedGrid?: {time:number; components:number; residual:number};
+  componentClocks?: {steps:number; from:number; to:number}[];
   recoveryChecks?:{candidates:number;accepted:number;recoveredCellUpdates:number;maxFitResidual:number;maxCellResidual:number;
     maxIntegralResidual:number;maxTransportResidual:number;maxEnergyResidual:number;centered:number;families:number[]};
   topologyChecks?:{splits:number;merges:number;skippedCellUpdates:number;maxComponents:number;maxConservationResidual:number;
@@ -266,11 +272,13 @@ const toState = (w: V4): State => ({ F: [w[0], w[1]], v: [w[2], w[3]] });
 const fromState = (s: State): V4 => [s.F[0], s.F[1], s.v[0], s.v[1]];
 const minmod = (a: number, b: number) => (a * b <= 0 ? 0 : Math.abs(a) < Math.abs(b) ? a : b);
 
-interface ComponentContext {plan:AnalyticPlan;slabs:WindowSlab[]}
+interface GridState {regions:Region[];fronts:HFront[];window:InteractionWindow;outKin:number;outKin3:number;outEnergy:number}
+interface Restart extends GridState {prefix:HybridResult;residual:number;frameIndex:number}
+interface ComponentContext {plan:AnalyticPlan;slabs:WindowSlab[];save?:(grid:GridState)=>void}
 export function solveHybrid(prob: HybridProblem, onProgress?: (fraction: number) => void): HybridResult {
   // Гладкие волны могут взаимодействовать, даже когда выделенные фронты разошлись.
   // Для характеристического режима не используем дорогой пробный расчёт вееров разрывами.
-  if(prob.semianalytic&&prob.interactionMode!=='fixed'&&prob.interactionMode!=='characteristic'&&!prob.globalInteraction&&!prob.disableMultipleWindows){
+  if(prob.semianalytic&&prob.interactionMode!=='fixed'&&(prob.interactionMode!=='characteristic'||prob.adaptiveBlocks&&!prob.meshlessFans)&&!prob.globalInteraction&&!prob.disableMultipleWindows){
     const L=prob.length??1,plan=planAnalytic(prob,L),h=1/(prob.cellsPerL??400);
     const components=independentComponents(plan,prob.material,prob.pulses,L,prob.tEnd,3*h,h);
     if(components.length>1){
@@ -279,6 +287,27 @@ export function solveHybrid(prob: HybridProblem, onProgress?: (fraction: number)
       const fallback=run(prob,L,prob.tEnd,onProgress,undefined,plan);
       fallback.multiAttempt={components:components.length,failure:solved.error??'Независимые подобласти не прошли контроль сборки'};
       return fallback;
+    }
+    if(prob.adaptiveBlocks && prob.interactionMode==='characteristic'){
+      const prefix=separatePrefix(prob,L,plan,h);
+      if(prefix){
+        const grids:GridState[]=[];
+        const first=solveIndependent({...prob,tEnd:prefix.time,frames:prefix.frame+1},L,plan,prefix.components,
+          f=>onProgress?.(f*prefix.time/prob.tEnd),g=>grids.push(g));
+        let failure=first.error;
+        if(first.result){
+          const state=joinGrids(first.result,grids,prefix.frame,h);
+          if(typeof state==='string')failure=state;
+          else{
+            const joined=run(prob,L,prob.tEnd,onProgress,undefined,plan,state);
+            if(!joined.failure)return joined;
+            failure=joined.failure.reason;
+          }
+        }
+        const fallback=run(prob,L,prob.tEnd,onProgress,undefined,plan);
+        fallback.multiAttempt={components:prefix.components.length,failure:failure??'Не принято сопряжение независимых сеток'};
+        return fallback;
+      }
     }
     return run(prob,L,prob.tEnd,onProgress,undefined,plan);
   }
@@ -292,21 +321,80 @@ export function solveHybrid(prob: HybridProblem, onProgress?: (fraction: number)
   return res;
 }
 
+/** Last common output instant at which separate causal envelopes are certified.
+ * Locate the first closure starting at the birth of a spatially separate seed. */
+function separatePrefix(p:HybridProblem,L:number,plan:AnalyticPlan,h:number){
+  const seeds=causalSeeds(plan,p.pulses,L,p.tEnd);
+  const other=seeds.find(s=>Math.abs(s.x-seeds[0].x)>3*h);
+  if(!other)return;
+  const last=Math.max(2,p.frames)-1,frameTime=(i:number)=>p.tEnd*i/last;
+  const at=(i:number)=>independentComponents(plan,p.material,p.pulses,L,frameTime(i),3*h,h);
+  let lo=Math.floor(other.t*last/p.tEnd)+1;
+  if(lo>=last)return;
+  let components=at(lo);
+  if(components.length<2)return;
+  let hi=last;
+  while(hi-lo>1){
+    const mid=Math.floor((lo+hi)/2),candidate=at(mid);
+    if(candidate.length===components.length){lo=mid;components=candidate;}else hi=mid;
+  }
+  return {frame:lo,time:frameTime(lo),components};
+}
+
+/** Consume each finite volume once. A bridge is allowed only in the common
+ * constant exterior with no physical front. Other junctions use the unified solve. */
+function joinGrids(prefix:HybridResult,grids:GridState[],frameIndex:number,h:number):Restart|string{
+  if(grids.length<2)return 'Нет двух локальных сеток для сопряжения';
+  const time=prefix.tEnd,first=grids[0],last=grids.at(-1)!;
+  const regions=[...first.regions],fronts=[...first.fronts],target=regionTotals(grids.flatMap(g=>g.regions));
+  for(let i=1;i<grids.length;i++){
+    const left=grids[i-1].window,right=grids[i].window,a=left.end,b=right.start;
+    const wl=exteriorTrace(left,time,'right'),wr=exteriorTrace(right,time,'left');
+    if(!(b>a) || !wl || !wr || Math.hypot(...wl.map((v,k)=>v-wr[k]))>1e-12)return 'Не совпали следы на границах промежутка';
+    if([...left.rightWaves,...right.leftWaves].some(w=>
+      analyticPosition(w,w.lo,time)<b+1e-12 && analyticPosition(w,w.hi,time)>a-1e-12))return 'В промежутке осталась внешняя волна';
+    const A=regions.pop()!,B=grids[i].regions[0];
+    if(A.passive||B.passive)return 'Узел сопряжения попал в узкую фронтовую область';
+    const gapCells=Math.max(1,Math.ceil((b-a)/h)),n=A.n+gapCells+B.n;
+    const xs=new Float64Array(n+1),U=new Float64Array(4*n);
+    xs.set(A.xs);U.set(A.U);
+    for(let j=0;j<gapCells;j++){xs[A.n+j]=a+(b-a)*j/gapCells;U.set(wl,4*(A.n+j));}
+    xs.set(B.xs,A.n+gapCells);U.set(B.U,4*(A.n+gapCells));
+    if(xs.some((x,j)=>j>0&&x<=xs[j-1]))return 'Нарушен порядок узлов соединённой сетки';
+    for(let k=0;k<4;k++)target[k]+=(b-a)*wl[k];
+    regions.push({...A,wr:B.wr,n,xs,U},...grids[i].regions.slice(1));
+    fronts.push(...grids[i].fronts);
+  }
+  const total=regionTotals(regions),residual=Math.hypot(...total.map((v,k)=>v-target[k]));
+  if(regions.length!==fronts.length+1 || !(residual<=1e-12*Math.max(1e-9,Math.hypot(...target))))return 'Нарушен интегральный баланс сопряжения';
+  const window={...first.window,end:last.window.end,rightCut:last.window.rightCut,rightWaves:last.window.rightWaves,t0:time};
+  return {prefix,regions,fronts,window,residual,frameIndex,outKin:last.outKin,outKin3:last.outKin3,outEnergy:last.outEnergy};
+}
+
 /** Сборка только пространственно раздельных до горизонта причинных конусов.
  *  При любой нестыковке используем единый расчёт, а не теряем разрывы. */
 function solveIndependent(prob:HybridProblem,L:number,plan:AnalyticPlan,components:IndependentComponent[],
-  onProgress?: (fraction:number)=>void):{result?:HybridResult;error?:string}{
+  onProgress?: (fraction:number)=>void,save?:(grid:GridState)=>void):{result?:HybridResult;error?:string}{
   const T=prob.tEnd,t0=plan.diagnostics.until,U0:V4=[prob.F0[0],prob.F0[2],0,0];
   const rr:HybridResult[]=[];
+  let retainedBytes=0,retainedCells=0,peakBytes=0,peakCells=0;
   for(let i=0;i<components.length;i++){
     const c=components[i],seed=c.seeds[0];
     const localPlan:AnalyticPlan={...plan,diagnostics:{...plan.diagnostics,until:seed.t,x:seed.x}};
-    const r=run(prob,L,T,f=>onProgress?.((i+f)/components.length),{plan:localPlan,slabs:c.slabs});
+    let savedBytes=0,savedCells=0;
+    const r=run(prob,L,T,f=>onProgress?.((i+f)/components.length),{plan:localPlan,slabs:c.slabs,save:save?g=>{
+      savedBytes=g.regions.reduce((n,r)=>n+r.xs.byteLength+r.U.byteLength,0);
+      savedCells=g.regions.reduce((n,r)=>n+r.n,0);save(g);
+    }:undefined});
     if(r.failure||r.tEnd<T-1e-12||!r.interactionWindow||!r.componentBalance)
       return {error:'Подобласть '+(i+1)+': '+(r.failure?.reason??'неполный расчёт')};
+    peakBytes=Math.max(peakBytes,retainedBytes+(r.meshStorage?.peakBytes??0));
+    peakCells=Math.max(peakCells,retainedCells+(r.meshStorage?.peakCells??0));
+    retainedBytes+=savedBytes;retainedCells+=savedCells;
     rr.push(r);
   }
   const wins=rr.map(r=>r.interactionWindow!);
+  if(wins.some((w,i)=>i>0&&wins[i-1].end>=w.start))return {error:'Пересечение конечных сеток'};
   const cuts=[0,...wins.slice(1).map((w,i)=>(w.start+wins[i].end)/2),L];
   const frames:HybridFrame[]=[];
   const vec=(s:State)=>[s.F[0]-U0[0],s.F[1]-U0[1],...s.v];
@@ -385,6 +473,26 @@ function solveIndependent(prob:HybridProblem,L:number,plan:AnalyticPlan,componen
   const wc=rr.map(r=>r.windowChecks!),fc=rr.map(r=>r.frontChecks!);
   const log=[...rr[0].log.filter(e=>e.t<t0),...rr.flatMap((r,i)=>r.log.filter(e=>e.t>=components[i].seeds[0].t&&e.x>=cuts[i]&&e.x<=cuts[i+1]))].sort((a,b)=>a.t-b.t);
   const bc=rr.map(r=>r.birthChecks!);
+  const mc=rr.flatMap(r=>r.movingChecks?[r.movingChecks]:[]);
+  const rc=rr.flatMap(r=>r.recoveryChecks?[r.recoveryChecks]:[]);
+  const tc:HybridResult['topologyChecks']=mc.length?{splits:0,merges:0,
+    skippedCellUpdates:sum(r=>r.topologyChecks?.skippedCellUpdates??0),maxComponents:1,
+    maxConservationResidual:max(r=>r.topologyChecks?.maxConservationResidual??0),events:[]}:undefined;
+  if(tc){
+    const counts=rr.map(()=>0);
+    const changes=rr.flatMap((r,i)=>[{t:components[i].seeds[0].t,i,after:1},
+      ...(r.topologyChecks?.events??[]).map(e=>({t:e.t,i,after:e.after}))]).sort((a,b)=>a.t-b.t);
+    for(let j=0;j<changes.length;){
+      const t=changes[j].t,before=counts.reduce((a,b)=>a+b,0);
+      while(j<changes.length && changes[j].t<=t+1e-13){const e=changes[j++];counts[e.i]=e.after;}
+      const after=counts.reduce((a,b)=>a+b,0);
+      tc.maxComponents=Math.max(tc.maxComponents,after);
+      if(before===0 || before===after)continue;
+      const kind=after>before?'split':'merge';
+      tc.events.push({t,before,after,kind});
+      if(after>before)tc.splits+=after-before;else tc.merges+=before-after;
+    }
+  }
   return {result:{frames,segments,steps:sum(r=>r.steps),events:log.length,maxFronts:Math.max(...frames.map(f=>f.fronts.length)),
     untracked:sum(r=>r.untracked),warnings:[...new Set(rr.flatMap(r=>r.warnings))],
     kinematicError:kin,shearKinematicError:kin3,work:rr[0].work,energyGain:totals.energy+last.outEnergy,shockDissipation:diss,
@@ -393,6 +501,20 @@ function solveIndependent(prob:HybridProblem,L:number,plan:AnalyticPlan,componen
     initialAnalyticUntil:t0,analytic:plan.diagnostics,
     waveLifetimes:rr.some(r=>r.waveLifetimes) ? rr.flatMap(r=>r.waveLifetimes??[]) : undefined,
     dynamicWindows:rr.flatMap(r=>r.dynamicWindows??[]),
+    topologyChecks:tc,
+    componentClocks:rr.map((r,i)=>({steps:r.steps,from:components[i].seeds[0].t,to:r.tEnd})),
+    meshStorage:{peakCells,peakBytes,
+      packedCellSteps:sum(r=>r.meshStorage?.packedCellSteps??0),maxSavedBytes:max(r=>r.meshStorage?.maxSavedBytes??0),
+      cellSteps:sum(r=>r.meshStorage?.cellSteps??0),steps:sum(r=>r.meshStorage?.steps??0)},
+    movingChecks:mc.length?{segments:sum(r=>r.movingChecks!.segments),stationary:sum(r=>r.movingChecks!.stationary),
+      maxResidual:max(r=>r.movingChecks!.maxResidual),maxGCLResidual:max(r=>r.movingChecks!.maxGCLResidual),
+      minSpeed:Math.min(...mc.map(c=>c.minSpeed)),maxSpeed:max(r=>r.movingChecks!.maxSpeed)}:undefined,
+    recoveryChecks:rc.length?{candidates:sum(r=>r.recoveryChecks!.candidates),accepted:sum(r=>r.recoveryChecks!.accepted),
+      recoveredCellUpdates:sum(r=>r.recoveryChecks!.recoveredCellUpdates),centered:sum(r=>r.recoveryChecks!.centered),
+      families:[0,1,2,3].map(k=>sum(r=>r.recoveryChecks!.families[k])),
+      maxFitResidual:max(r=>r.recoveryChecks!.maxFitResidual),maxCellResidual:max(r=>r.recoveryChecks!.maxCellResidual),
+      maxIntegralResidual:max(r=>r.recoveryChecks!.maxIntegralResidual),maxTransportResidual:max(r=>r.recoveryChecks!.maxTransportResidual),
+      maxEnergyResidual:max(r=>r.recoveryChecks!.maxEnergyResidual)}:undefined,
     componentWindows:rr.map(r=>({slabs:r.dynamicWindows!,window:r.interactionWindow!})),multiAttempt:{components:rr.length},
     windowChecks:{expansions:wc.reduce((s,c)=>s+c.expansions,0),capturedFronts:wc.reduce((s,c)=>s+c.capturedFronts,0),
       cellUpdates:wc.reduce((s,c)=>s+c.cellUpdates,0),peakCells:wc.reduce((s,c)=>s+c.peakCells,0),
@@ -406,7 +528,7 @@ function solveIndependent(prob:HybridProblem,L:number,plan:AnalyticPlan,componen
   }};
 }
 
-function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:number)=>void,component?:ComponentContext,prepared?:AnalyticPlan):HybridResult {
+function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:number)=>void,component?:ComponentContext,prepared?:AnalyticPlan,restart?:Restart):HybridResult {
   const mat = prob.material;
   const characteristic = prob.semianalytic || prob.smoothMethod === 'characteristics';
   let characteristicFaces = 0;
@@ -418,7 +540,7 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
   const patch=analytic && characteristicWindow && prob.meshlessFans && !prob.globalInteraction
     ? buildFanInteraction(analytic,mat,prob.pulses,L,tEnd,prob.meshlessOptions) : undefined;
   const accepted=patch && patch.checks.steps>0 ? patch : undefined;
-  const numericalStart=accepted?.checks.end ?? analytic?.diagnostics.until ?? 0;
+  const numericalStart=restart?.prefix.tEnd??accepted?.checks.end ?? analytic?.diagnostics.until ?? 0;
   const semiProfileAt=(a:AnalyticPlan,time:number)=>accepted && time>a.diagnostics.until
     ? fanInteractionNodes(accepted,a.initial,time,L) : analyticNodes(a,time,L);
   const pad=(characteristicWindow?2:3)/(prob.cellsPerL??400);
@@ -430,12 +552,12 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
   const plannedH=fixedWidth/plannedN;
   const plannedSchedule=component?.slabs??(analytic && finalWindow && prob.interactionMode!=='fixed'
     ?dynamicWindowSchedule(analytic,mat,prob.pulses,L,tEnd,pad,plannedH):[]);
-  const schedule=accepted ? plannedSchedule.filter(s=>s.t1>numericalStart+1e-13)
+  const schedule=accepted || restart ? plannedSchedule.filter(s=>s.t1>numericalStart+1e-13)
     .map(s=>({...s,t0:Math.max(s.t0,numericalStart),window:{...s.window,t0:numericalStart}})) : plannedSchedule;
   const envelope=schedule.at(-1)?.window??finalWindow;
   const width=(envelope?.end??L)-(envelope?.start??0);
   let slabIndex=0;
-  let window=schedule[0]?.window??finalWindow;
+  let window=restart?.window??schedule[0]?.window??finalWindow;
   let xMin=window?.start??0,xMax=window?.end??L;
   let externalWaves=[...new Set([...(window?.leftWaves??[]),...(window?.rightWaves??[])])];
   let local=!!(window?.leftCut||window?.rightCut);
@@ -446,10 +568,11 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
   const movingChecks:NonNullable<HybridResult['movingChecks']>={segments:0,stationary:0,maxResidual:0,maxGCLResidual:0,minSpeed:Infinity,maxSpeed:0};
   const topology=moving&&!prob.disableTopology;
   const topologyChecks:NonNullable<HybridResult['topologyChecks']>={splits:0,merges:0,skippedCellUpdates:0,maxComponents:1,maxConservationResidual:0,events:[]};
+  const meshStorage={peakCells:0,peakBytes:0,cellSteps:0,steps:0,packedCellSteps:0,maxSavedBytes:0};
   let previousComponents=1;
   const recoverFans=moving&&prob.fanRecovery===true;
   const persistent=recoverFans&&prob.fanContinuation
-    ? new WaveContinuation(component ? 'wave-'+component.slabs[0].window.start : 'wave') : undefined;
+    ? new WaveContinuation(component ? 'wave-'+component.slabs[0].window.start : 'wave',prob.adaptiveBlocks) : undefined;
   const recoveryChecks:NonNullable<HybridResult['recoveryChecks']>={candidates:0,accepted:0,recoveredCellUpdates:0,
     maxFitResidual:0,maxCellResidual:0,maxIntegralResidual:0,maxTransportResidual:0,maxEnergyResidual:0,centered:0,families:[0,0,0,0]};
   let fallbackFaces = 0;
@@ -586,7 +709,7 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
       }
     }
   };
-  let scratchS = new Float64Array(4 * (N + 16));
+  let scratchS = new Float64Array(4 * (prob.adaptiveBlocks ? 16 : N + 16));
   const ensure = (n: number) => {
     if (scratchS.length < 4 * (n + 4)) scratchS = new Float64Array(4 * (n + 4) * 2);
   };
@@ -638,9 +761,26 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
     const j0 = Math.floor((a + 0.5 * h) / h) + 1;
     const j1 = Math.ceil((b - 0.5 * h) / h) - 1;
     const want = Math.max(0, j1 - j0 + 1);
-    const n = want + 1;
+    const compact=topology && prob.adaptiveBlocks ? plateauFaces(r.xs,r.U,h,j0,j1) : undefined;
+    // Keep an accepted moving interface through a remesh. Replacing its
+    // nearest nominal face is safe only while both new cells remain resolved.
+    const anchors=new Map<number,number>();
+    if(prob.adaptiveBlocks && persistent?.active.length){
+      for(const {patch} of persistent.active)for(const x of [patch.startAtEnd,patch.endAtEnd]){
+        if(x===undefined || x<a+.55*h || x>b-.55*h)continue;
+        const k=Math.round(x/h);
+        if(k<j0 || k>j1 || Math.abs(x-k*h)>.45*h || anchors.has(k))continue;
+        if([k-1,k+1].some(j=>anchors.has(j)&&Math.abs(x-anchors.get(j)!)<.55*h))continue;
+        anchors.set(k,x);
+      }
+    }
+    const face=(j:number)=>{
+      const x=compact ? compact[j-1] : (j0+j-1)*h;
+      return anchors.size ? anchors.get(Math.round(x/h))??x : x;
+    };
+    const n = (compact?.length??want) + 1;
     let same = n === r.n;
-    if (same) for (let j = 1; j < n && same; j++) same = Math.abs(r.xs[j] - (j0 + j - 1) * h) < 1e-12 * h;
+    if (same) for (let j = 1; j < n && same; j++) same = Math.abs(r.xs[j] - face(j)) < 1e-12 * h;
     if (same) return;
     // консервативная перекладка по линейной реконструкции
     ensure(r.n);
@@ -648,7 +788,7 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
     const xs = new Float64Array(n + 1);
     xs[0] = a;
     xs[n] = b;
-    for (let j = 1; j < n; j++) xs[j] = (j0 + j - 1) * h;
+    for (let j = 1; j < n; j++) xs[j] = face(j);
     const U = new Float64Array(4 * n);
     let o = 0;
     for (let j = 0; j < n; j++) {
@@ -1441,14 +1581,19 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
     const old=window,oldA=xMin,oldB=xMax;
     if(next.start>oldA+1e-12||next.end<oldB-1e-12)return false;
     const same=next.start===oldA&&next.end===oldB;
-    if(same){next.maxCutDeviation=old.maxCutDeviation;window=next;return true;}
+    if(same){
+      const waves=[...new Set([...next.leftWaves,...next.rightWaves])];
+      if(restart && (waves.length!==externalWaves.length || waves.some(w=>!externalWaves.includes(w))))return false;
+      next.maxCutDeviation=old.maxCutDeviation;window=next;return true;
+    }
     const ext=exteriorNodes(old,U0,t,L);
     const nextExternal=[...new Set([...next.leftWaves,...next.rightWaves])];
     const captured=externalWaves.filter(w=>!nextExternal.includes(w));
     const sf=(w:import('./semianalytic.ts').AnalyticWave):HFront=>{
       const x=analyticPosition(w,w.lo,t);
       return {x,G:w.lo,fam:w.fam,m:mOf(w.fam,Math.sign(w.lo)),wm:[...w.left],wp:[...w.right],
-        kind:'shock',born:w.born,sonic:w.sonic,segX:w.x0,segT:w.born,segG:w.lo,px:x,pt:t};
+        kind:'shock',born:w.born,sonic:w.sonic,segX:restart?analyticPosition(w,w.lo,numericalStart):w.x0,
+        segT:restart?numericalStart:w.born,segG:w.lo,px:x,pt:t};
     };
     const leftF=captured.filter(w=>w.kind==='shock'&&analyticPosition(w,w.lo,t)<oldA).map(sf).sort((a,b)=>a.x-b.x);
     const rightF=captured.filter(w=>w.kind==='shock'&&analyticPosition(w,w.lo,t)>oldB).map(sf).sort((a,b)=>a.x-b.x);
@@ -1538,15 +1683,39 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
       // Prior motion only expands the certified envelope. If it has
       // exceeded a preplanned slab, enlarge the next slab and reclassify
       // swept shocks before remapping rather than clipping back.
-      const next=moving&&window
+      const next=moving&&window&&!component
         ?interactionWindow(analytic!,mat,prob.pulses,L,target.t1,pad,window,true)
         :target.window;
-      if(accepted)next.t0=numericalStart;
+      if(accepted||restart)next.t0=numericalStart;
       if(!growWindow(next)){stopAt('front','Не удалось консервативно расширить причинную область',xMin);return;}
       slabIndex++;
     }
   };
-  if (prob.semianalytic) {
+  if(restart){
+    const prefix=restart.prefix;
+    t=prefix.tEnd;initialAnalyticUntil=analytic!.diagnostics.until;
+    fronts=restart.fronts;regions=restart.regions;
+    for(const f of fronts){f.segX=f.px=f.x;f.segT=f.pt=t;f.segG=f.G;}
+    frames.splice(0,frames.length,...prefix.frames);nextFrame=restart.frameIndex+1;
+    log.push(...prefix.log);events=prefix.events;maxFronts=prefix.maxFronts;untracked=prefix.untracked;
+    segments.push(...prefix.segments);steps=prefix.steps;
+    ub=frames.at(-1)!.ub;ub3=frames.at(-1)!.ub3;work=prefix.work;shockDiss=prefix.shockDissipation;
+    outKin=restart.outKin;outKin3=restart.outKin3;outEnergy=restart.outEnergy;
+    [dCur,hCur]=boundaryMotion(prob.pulses,t-1e-13);
+    for(const change of changes)if(change<t-1e-13)applied.add(change);
+    Object.assign(windowChecks,prefix.windowChecks);Object.assign(meshStorage,prefix.meshStorage);
+    if(prefix.frontChecks)Object.assign(frontChecks,prefix.frontChecks);
+    if(prefix.birthChecks)Object.assign(birthChecks,prefix.birthChecks);
+    if(prefix.recoveryChecks)Object.assign(recoveryChecks,prefix.recoveryChecks);
+    if(prefix.movingChecks)Object.assign(movingChecks,prefix.movingChecks);
+    if(persistent)persistent.lives.push(...(prefix.waveLifetimes??[]).map(l=>l.reason==='horizon'?{...l,reason:'grid-join'}:l));
+    if(prefix.topologyChecks)Object.assign(topologyChecks,prefix.topologyChecks,{events:[...prefix.topologyChecks.events]});
+    previousComponents=topologyChecks.events.at(-1)?.after??prefix.componentClocks!.length;
+    const initial=interactionWindow(analytic!,mat,prob.pulses,L,schedule[0].t1,pad,window,true);
+    initial.t0=t;
+    if(!growWindow(initial))stopAt('front','Не принят перенос сеток в общую огибающую',xMin);
+    if(!failure)handleEventsAt();
+  }else if (prob.semianalytic) {
     const a = analytic!;
     const tt = numericalStart;
     initialAnalyticUntil = a.diagnostics.until;
@@ -1729,6 +1898,28 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
     advance(tEnd);
     return true;
   };
+  const retained=new Map<Region,PackedProfileMeans>();
+  const restoreMeans=(r:Region)=>{
+    const packed=retained.get(r);
+    if(packed){r.U=unpackProfileMeans(r.xs,packed);retained.delete(r);}
+  };
+  const retainMeans=()=>{
+    if(!prob.adaptiveBlocks || !persistent?.active.length)return;
+    const charts=persistent.active.map(({patch:p,life})=>({start:p.startAtEnd??p.start,end:p.endAtEnd??p.end,
+      profile:p.profile,age:t-life.born})).sort((a,b)=>a.start-b.start);
+    let saved=0;
+    for(const r of regions){
+      if(r.passive)continue;
+      const local=charts.filter(p=>p.start>=r.xs[0] && p.end<=r.xs[r.n]);
+      if(!local.length)continue;
+      const packed=packProfileMeans(r.xs,r.U,local);
+      if(!packed)continue;
+      saved+=r.U.byteLength-packed.bytes;
+      meshStorage.packedCellSteps+=packed.cells;
+      retained.set(r,packed);r.U=packed.outside;
+    }
+    meshStorage.maxSavedBytes=Math.max(meshStorage.maxSavedBytes,saved);
+  };
   let restructureT = -1, restructureCount = 0;
   while (!failure && t < tEnd - 1e-13 && steps < maxSteps) {
     // наклоны, скорость звука, активная часть каждой области
@@ -1736,7 +1927,23 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
     // A plateau is recognized from the current conservative means, not
     // from a colour/threshold in the output plot. The guard is at least
     // the maximum characteristic travel over any step accepted below (C dt <= .8h).
-    const gaps:ConstantGap[][]=regions.map(r=>topology&&!r.passive?constantGaps(r.xs,r.U,.8*h):[]);
+    const gaps:ConstantGap[][]=regions.map(r=>{
+      if(!topology || r.passive)return [];
+      const packed=retained.get(r);
+      if(!packed)return constantGaps(r.xs,r.U,.8*h);
+      // Scan only the numerical blocks while the chart interiors remain packed.
+      const found:ConstantGap[]=[];
+      let first=0,offset=0;
+      const scan=(end:number)=>{
+        const size=4*(end-first);
+        for(const gap of constantGaps(r.xs.subarray(first,end+1),packed.outside.subarray(offset,offset+size),.8*h))
+          found.push({...gap,first:gap.first+first,last:gap.last+first});
+        offset+=size;
+      };
+      for(const q of packed.runs){scan(q.first);first=q.last;}
+      scan(r.n);
+      return found;
+    });
     const masks=regions.map((r,i)=>{
       const mask:(ConstantGap|undefined)[]=Array(r.n).fill(undefined);
       for(const g of gaps[i])for(let j=g.first;j<=g.last;j++)mask[j]=g;
@@ -1748,6 +1955,7 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
         nAct[i] = 0;
         continue;
       }
+      restoreMeans(r);
       if (!slope[i] || slope[i].length < 4 * r.n) slope[i] = new Float64Array(4 * r.n + 64);
       if (!pred[i] || pred[i].length < 4 * r.n) pred[i] = new Float64Array(4 * r.n + 64);
       if (!acm[i] || acm[i].length < 3 * r.n) acm[i] = new Float64Array(3 * r.n + 48);
@@ -2007,6 +2215,10 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
         return w?(characteristicSpeeds(mat,w)?.[family]??null):null;
       },window.speedBound,(a,b)=>{
         if(b<=1e-11||b>=L-1e-11)return false;
+        if(component){
+          const limit=(schedule[slabIndex+1]??schedule[slabIndex]).window;
+          if(b<limit.start || b>limit.end)return false;
+        }
         return waves.filter(w=>w.kind==='shock').every(w=>{
           const p=analyticPosition(w,w.lo,t),q=analyticPosition(w,w.lo,t+dt);
           const future=analyticPosition(w,w.lo,schedule[slabIndex]?.t1??t+dt);
@@ -2121,6 +2333,13 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
       // новые длины: стенки-фронты сдвигаются
       const a1 = i === 0 ? nextXMin : fronts[i - 1].x + dt * fronts[i - 1].G;
       const b1 = i === regions.length - 1 ? nextXMax : fronts[i].x + dt * fronts[i].G;
+      const movedFaces=new Map<number,number>();
+      for(const w of recovered[i]??[]){
+        if('patch' in w && w.patch.startAtEnd!==undefined && w.patch.endAtEnd!==undefined){
+          movedFaces.set(w.first,w.patch.startAtEnd);
+          movedFaces.set(w.last+1,w.patch.endAtEnd);
+        }
+      }
       const upto = i === regions.length - 1 && na < n ? na : n;
       for (let j = 0; j < upto; j++) {
         if(masks[i][j]){
@@ -2136,11 +2355,12 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
           continue;
         }
         const lo = r.xs[j + 1] - r.xs[j];
-        const xa = j === 0 ? a1 : r.xs[j];
-        const xb = j === n - 1 ? b1 : r.xs[j + 1];
+        const xa = j === 0 ? a1 : movedFaces.get(j)??r.xs[j];
+        const xb = j === n - 1 ? b1 : movedFaces.get(j+1)??r.xs[j + 1];
         const ln = xb - xa;
         for (let k = 0; k < 4; k++) r.U[4 * j + k] = (lo * r.U[4 * j + k] - dt * (flux[4 * (j + 1) + k] - flux[4 * j + k])) / ln;
       }
+      for(const [j,x] of movedFaces)r.xs[j]=x;
       r.xs[0] = a1;
       r.xs[n] = b1;
     }
@@ -2189,7 +2409,7 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
       const endWindow={...oldWindow,start:nextXMin,end:nextXMax};
       xMin=nextXMin;xMax=nextXMax;window=endWindow;
       if(dt>1e-15){
-        acceptedWindows.push({t0:t,t1:t+dt,window:oldWindow,endWindow,gaps:flatGaps.map(g=>({start:g.start,end:g.end,state:g.state})),recovered:recoveredHistory.length?recoveredHistory:undefined});
+        acceptedWindows.push({component:component?.slabs[0].component,t0:t,t1:t+dt,window:oldWindow,endWindow,gaps:flatGaps.map(g=>({start:g.start,end:g.end,state:g.state})),recovered:recoveredHistory.length?recoveredHistory:undefined});
         // Discrete geometric conservation law, including when both cuts move.
         const swept=(mr?.speed??0)-(ml?.speed??0);
         movingChecks.maxGCLResidual=Math.max(movingChecks.maxGCLResidual,
@@ -2211,6 +2431,9 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
     ub3 += hs * dt;
     t += dt;
     const activeCells=regions.reduce((sum,r)=>sum+(r.passive?0:r.n),0);
+    meshStorage.peakCells=Math.max(meshStorage.peakCells,activeCells);
+    meshStorage.peakBytes=Math.max(meshStorage.peakBytes,regions.reduce((v,r)=>v+r.xs.byteLength+r.U.byteLength,0));
+    meshStorage.cellSteps+=activeCells;meshStorage.steps++;
     const numericCells=activeCells-flatGaps.reduce((s,g)=>s+g.last-g.first+1,0)-recoveredCount;
     windowChecks.cellUpdates+=numericCells;windowChecks.peakCells=Math.max(windowChecks.peakCells,numericCells);
     if(local && window){
@@ -2232,14 +2455,17 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
       nextFrame++;
       if (nextFrame % 10 === 0) onProgress?.(t / tEnd);
     }
+    if(!failure && t<tEnd-1e-13)retainMeans();
   }
+  for(const r of retained.keys())restoreMeans(r);
   if (steps >= maxSteps && t < tEnd - 1e-13) {
     if (characteristic) stopAt('limit', `Достигнут предел числа шагов (${maxSteps})`, 0);
     else warnings.push(`Достигнут предел числа шагов (${maxSteps}).`);
   }
   for (const f of fronts) closeSeg(f);
   for(const w of externalWaves)if(w.kind==='shock'&&t>w.born){
-    segments.push({x0:w.x0,t0:w.born,x1:analyticPosition(w,w.lo,t),t1:t,fam:w.fam,kind:'shock',
+    const begin=restart?Math.max(w.born,numericalStart):w.born;
+    segments.push({x0:analyticPosition(w,w.lo,begin),t0:begin,x1:analyticPosition(w,w.lo,t),t1:t,fam:w.fam,kind:'shock',
       strength:Math.hypot(w.left[0]-w.right[0],w.left[1]-w.right[1])});
   }
   if (failure) {
@@ -2272,6 +2498,7 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
       en += (energy1d(mat, [r.U[o], 0, r.U[o + 1]]) - W0 + 0.5 * (r.U[o + 2] ** 2 + r.U[o + 3] ** 2)) * len;
     }
   });
+  if(component?.save && window)component.save({regions,fronts,window,outKin,outKin3,outEnergy});
   const componentBalance=component?{kin,kin3,energy:en,outKin,outKin3,outEnergy,numericDissipation,captures}:undefined;
   if(local && window && steps>0){
     const e=exteriorIntegrals(window,U0,mat,t,L);
@@ -2311,11 +2538,14 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
     analytic: analytic?.diagnostics,
     meshless: patch?.checks,
     interactionWindow: window,
+    meshStorage:prob.semianalytic?meshStorage:undefined,
     waveLifetimes:persistent?.lives,
     recoveryChecks:recoverFans?recoveryChecks:undefined,
     topologyChecks:topology?topologyChecks:undefined,
     movingChecks:moving?{...movingChecks,minSpeed:Number.isFinite(movingChecks.minSpeed)?movingChecks.minSpeed:0}:undefined,
-    dynamicWindows: moving?acceptedWindows:schedule.length ? schedule.slice(0,slabIndex+1).filter(s=>s.t0<(windowChecks.recovery?.time??t)).map(s=>({...s,t1:Math.min(windowChecks.recovery?.time??t,s.t1)})) : undefined,
+    ...(restart?{joinedGrid:{time:numericalStart,components:restart.prefix.componentClocks!.length,residual:restart.residual},
+      componentClocks:restart.prefix.componentClocks,componentWindows:restart.prefix.componentWindows}:{}),
+    dynamicWindows: moving?(restart?[...restart.prefix.dynamicWindows!,...acceptedWindows]:acceptedWindows):schedule.length ? schedule.slice(0,slabIndex+1).filter(s=>s.t0<(windowChecks.recovery?.time??t)).map(s=>({...s,t1:Math.min(windowChecks.recovery?.time??t,s.t1)})) : undefined,
     windowChecks: prob.semianalytic ? windowChecks : undefined,
     componentBalance,
     birthChecks: prob.semianalytic ? birthChecks : undefined,

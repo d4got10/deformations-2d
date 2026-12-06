@@ -60,17 +60,17 @@ export function calculationRegions(r:HybridResult):RegionGeometry|null{
     if(t1<=t0+1e-13)continue;
     const w=s.window;
     const e=s.endWindow??w;
-    const exclusions=[...(s.gaps??[]),...(s.recovered??[])].sort((a,b)=>a.start-b.start);
+    const exclusions:{start:number;end:number;startAtEnd?:number;endAtEnd?:number}[]=[...(s.gaps??[]),...(s.recovered??[])].sort((a,b)=>a.start-b.start);
     for(const p of s.recovered??[])recovered.push({...p,t0,t1});
     if(exclusions.length){
       let left=w.start,leftEnd=e.start;
       for(const gap of exclusions){
-        if(gap.start>left+1e-13)numericPatches.push({x0:left,x1:gap.start,x0End:leftEnd,x1End:gap.start,t0,t1,component:s.component});
-        left=gap.end;leftEnd=gap.end;
+        if(gap.start>left+1e-13)numericPatches.push({x0:left,x1:gap.start,x0End:leftEnd,x1End:gap.startAtEnd??gap.start,t0,t1,component:s.component});
+        left=gap.end;leftEnd=gap.endAtEnd??gap.end;
       }
       if(w.end>left+1e-13)numericPatches.push({x0:left,x1:w.end,x0End:leftEnd,x1End:e.end,t0,t1,component:s.component});
     }else numericPatches.push({x0:w.start,x1:w.end,x0End:s.endWindow?.start,x1End:s.endWindow?.end,t0,t1,component:s.component});
-    const i=s.component??0,components=r.componentWindows;
+    const i=s.component??0,components=s.component===undefined?undefined:r.componentWindows;
     const a=components&&i>0?(components[i-1].window.end+components[i].window.start)/2:0;
     const b=components&&i+1<components.length?(components[i].window.end+components[i+1].window.start)/2:r.xView;
     for(const wave of w.leftWaves)if(wave.kind==='fan')fans.push({wave,t0,t1,x0:a,x1:w.start,x1End:s.endWindow?.start});
@@ -114,8 +114,11 @@ export function numericPatchesAt(g:RegionGeometry,t:number):NumericPatch[]{
   });
 }
 export function numericAt(g:RegionGeometry,t:number):NumericPatch|undefined{return numericPatchesAt(g,t)[0];}
+export function recoveredBounds(p:RecoveryPatch,t:number):[number,number]{
+  return patchBounds({t0:p.t0,t1:p.t1,x0:p.start,x1:p.end,x0End:p.startAtEnd,x1End:p.endAtEnd},t,0);
+}
 export function recoveredAt(g:RegionGeometry,t:number,x:number):RecoveryPatch|undefined{
-  return g.recovered.find(p=>t>=p.t0-1e-13&&(t<p.t1-1e-13||Math.abs(t-g.end)<1e-13&&Math.abs(p.t1-g.end)<1e-13)&&x>p.start&&x<p.end);
+  return g.recovered.find(p=>t>=p.t0-1e-13&&(t<p.t1-1e-13||Math.abs(t-g.end)<1e-13&&Math.abs(p.t1-g.end)<1e-13)&&recoveredBounds(p,t).every((edge,i)=>i===0?x>edge:x<edge));
 }
 export function regionAt(g:RegionGeometry,t:number,x:number):RegionKind{
   if(g.meshless && t>g.meshless.t0 && t<=g.meshless.t1){
@@ -147,7 +150,7 @@ export function regionSlice(g:RegionGeometry,t:number):RegionSlice[]{
   }
   if(g.meshless && t>g.meshless.t0 && t<=g.meshless.t1)edges.push(...patchBounds(g.meshless,t,g.length));
   for(const n of numericPatchesAt(g,t))edges.push(n.x0,n.x1);
-  for(const p of g.recovered)if(t>=p.t0-1e-13&&(t<p.t1-1e-13||Math.abs(t-g.end)<1e-13&&Math.abs(p.t1-g.end)<1e-13))edges.push(p.start,p.end);
+  for(const p of g.recovered)if(t>=p.t0-1e-13&&(t<p.t1-1e-13||Math.abs(t-g.end)<1e-13&&Math.abs(p.t1-g.end)<1e-13))edges.push(...recoveredBounds(p,t));
   const xs=edges.filter(x=>x>=0&&x<=g.length).sort((a,b)=>a-b);
   const out:RegionSlice[]=[];
   for(let i=1;i<xs.length;i++){

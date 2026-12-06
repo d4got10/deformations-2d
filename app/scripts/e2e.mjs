@@ -251,9 +251,11 @@ try {
     await page.locator('#s-regions-panel').screenshot({path:`${outDir}/simple-recovery-${scheme}.png`});
     await page.uncheck('#s-fan-recovery');
     await page.waitForFunction(()=>!window.__series.hyb?.recoveryChecks&&window.__series.computing===0,null,{timeout:60000});
-    await page.selectOption('#s-pulse-preset','Продолжение восстановленной простой волны');
+    await page.selectOption('#s-pulse-preset','Подвижные границы восстановленной волны');
     await page.waitForFunction(()=>window.__series?.hyb?.waveLifetimes?.some(w=>w.steps>4)&&window.__series.computing===0,null,{timeout:90000});
     if(!(await page.locator('#s-fan-continuation').isChecked()))fail('шаблон не включил продолжение профиля');
+    if(!(await page.locator('#s-adaptive-blocks').isChecked()))fail('шаблон не включил подвижную границу');
+    if(!(await page.evaluate(()=>window.__series.hyb.meshStorage.maxSavedBytes>0)))fail('сеточные средние профиля не упакованы');
     await page.locator('#s-regions-panel').screenshot({path:`${outDir}/wave-continuation-${scheme}.png`});
     await page.uncheck('#s-fan-continuation');
     await page.waitForFunction(()=>window.__series?.hyb?.recoveryChecks?.accepted>0&&!window.__series.hyb.waveLifetimes&&window.__series.computing===0,null,{timeout:90000});

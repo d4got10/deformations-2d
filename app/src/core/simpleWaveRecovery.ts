@@ -18,7 +18,7 @@ interface Mode {lambda:number;r:[number,number];v:WaveState}
 export interface SimpleNode {x:number;lambda:number;w:WaveState}
 export interface SimpleProfile {family:Family;nodes:SimpleNode[];speedSpan:number;centered?:{x:number;age:number;relativeResidual:number}}
 export interface RecoveredWavePatch {
-  start:number;end:number;profile:SimpleProfile;
+  start:number;end:number;startAtEnd?:number;endAtEnd?:number;profile:SimpleProfile;
   continuation?: { id:string; born:number; step:number; traceResidual:number; conservationResidual:number };
   fitResidual:number;cellResidual:number;integralResidual:number;transportResidual:number;energyResidual:number;
 }
@@ -84,6 +84,13 @@ function interval(p:SimpleProfile,dt:number,x:number):number {
   }
   return lo;
 }
+/** Position at the next time of the same characteristic label. */
+export function advectedFace(p:SimpleProfile,age:number,dt:number,x:number):number {
+  const i=interval(p,age,x),a=p.nodes[i],b=p.nodes[i+1];
+  const l=a.x+age*a.lambda,r=b.x+age*b.lambda;
+  const u=(x-l)/(r-l);
+  return x+dt*(a.lambda+u*(b.lambda-a.lambda));
+}
 export function simpleWaveAt(p:SimpleProfile,dt:number,x:number):WaveState|null{
   const n=p.nodes,pos=(i:number)=>n[i].x+dt*n[i].lambda;
   if(x<pos(0)-eps||x>pos(n.length-1)+eps)return null;
@@ -113,22 +120,25 @@ export function energyIntegral(m:Material,p:SimpleProfile,dt:number,a:number,b:n
   for(let i=interval(p,dt,a)+1;i<p.nodes.length;i++){const n=p.nodes[i],z=n.x+dt*n.lambda;if(z>=b)break;if(z>a)add(z,n.w);}
   add(b,B);return total;
 }
-export function timeFlux(p:SimpleProfile,dt:number,x:number,flux:(w:WaveState)=>WaveState,age=0):WaveState|null{
+export function timeFlux(p:SimpleProfile,dt:number,x:number,flux:(w:WaveState)=>WaveState,age=0,xEnd=x,
+  density:(w:WaveState)=>WaveState=w=>w):WaveState|null{
   const q=zero();
   // Split the quadrature at every crossing of an interpolated curve node.
-  const cuts=[0,dt];
-  const i0=interval(p,age,x),i1=interval(p,age+dt,x);
+  const cuts=[0,dt],speed=(xEnd-x)/dt;
+  const i0=interval(p,age,x),i1=interval(p,age+dt,xEnd);
   for(let j=Math.max(0,Math.min(i0,i1)-1);j<=Math.min(p.nodes.length-1,Math.max(i0,i1)+1);j++){
     const n=p.nodes[j];
-    if(Math.abs(n.lambda)<1e-14)continue;
-    const t=(x-n.x)/n.lambda-age;if(t>0&&t<dt)cuts.push(t);
+    if(Math.abs(n.lambda-speed)<1e-14)continue;
+    const t=speed ? (x-(n.x+age*n.lambda))/(n.lambda-speed) : (x-n.x)/n.lambda-age;if(t>0&&t<dt)cuts.push(t);
   }
   cuts.sort((a,b)=>a-b);
   for(let i=1;i<cuts.length;i++){
     const l=cuts[i-1],r=cuts[i];
     for(const [u,weight] of gauss){
-      const w=simpleWaveAt(p,age+l+u*(r-l),x);if(!w)return null;
-      const f=flux(w);for(let k=0;k<4;k++)q[k]+=weight*(r-l)*f[k]/dt;
+      const tau=l+u*(r-l);
+      const w=simpleWaveAt(p,age+l+u*(r-l),x+speed*tau);if(!w)return null;
+      const f=flux(w),v=speed?density(w):w;
+      for(let k=0;k<4;k++)q[k]+=weight*(r-l)*(f[k]-speed*v[k])/dt;
     }
   }
   return q;

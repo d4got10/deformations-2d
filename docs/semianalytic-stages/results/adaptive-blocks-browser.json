@@ -1,0 +1,96 @@
+{
+  "engine": "Chromium",
+  "preset": "Подвижные границы восстановленной волны",
+  "adaptive": {
+    "input": {
+      "semianalytic": true,
+      "interactionMode": "characteristic",
+      "adaptiveBlocks": true,
+      "captureShearFan": true,
+      "fanRecovery": true,
+      "fanContinuation": true,
+      "meshlessFans": false,
+      "material": {
+        "lambda": 0.3380281690140845,
+        "mu": 0.33098591549295775,
+        "nu": 0.147887323943662,
+        "alpha": 0.08450704225352113,
+        "beta": -0.02112676056338028
+      },
+      "F0": [
+        -0.005,
+        0,
+        0.001
+      ],
+      "pulses": [
+        {
+          "start": 0,
+          "duration": 0.08,
+          "d": 0.002,
+          "h": 0
+        }
+      ],
+      "tEnd": 0.35,
+      "frames": 601,
+      "cellsPerL": 800,
+      "maxCells": 2400,
+      "untilQuiet": false,
+      "fanStep": 0.00025,
+      "smoothMethod": "characteristics",
+      "length": 1
+    },
+    "checked": true,
+    "profiles": 37,
+    "longest": 0.05437017833255181,
+    "energy": 0.003132189089103108,
+    "packed": 149,
+    "slabs": 493,
+    "t": 0.35
+  },
+  "original": {
+    "input": {
+      "semianalytic": true,
+      "interactionMode": "characteristic",
+      "adaptiveBlocks": false,
+      "captureShearFan": true,
+      "fanRecovery": true,
+      "fanContinuation": true,
+      "meshlessFans": false,
+      "material": {
+        "lambda": 0.3380281690140845,
+        "mu": 0.33098591549295775,
+        "nu": 0.147887323943662,
+        "alpha": 0.08450704225352113,
+        "beta": -0.02112676056338028
+      },
+      "F0": [
+        -0.005,
+        0,
+        0.001
+      ],
+      "pulses": [
+        {
+          "start": 0,
+          "duration": 0.08,
+          "d": 0.002,
+          "h": 0
+        }
+      ],
+      "tEnd": 0.35,
+      "frames": 601,
+      "cellsPerL": 800,
+      "maxCells": 2400,
+      "untilQuiet": false,
+      "fanStep": 0.00025,
+      "smoothMethod": "characteristics",
+      "length": 1
+    },
+    "checked": false,
+    "profiles": 69,
+    "longest": 0.007583333333333331,
+    "energy": 0.004706808029859627,
+    "packed": 0,
+    "slabs": 493,
+    "t": 0.35
+  }
+}

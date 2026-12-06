@@ -1,0 +1,2977 @@
+{
+  "revision": "semianalytic-adaptive-blocks-10",
+  "cases": [
+    {
+      "name": "wave",
+      "input": {
+        "materialName": "Материал 2 (ν > 0), как в §2.3",
+        "pulseName": "Подвижные границы восстановленной волны",
+        "material": {
+          "lambda": 0.3380281690140845,
+          "mu": 0.33098591549295775,
+          "nu": 0.147887323943662,
+          "alpha": 0.08450704225352113,
+          "beta": -0.02112676056338028
+        },
+        "F0": [
+          -0.005,
+          0,
+          0.001
+        ],
+        "pulses": [
+          {
+            "start": 0,
+            "duration": 0.08,
+            "d": 0.002,
+            "h": 0
+          }
+        ],
+        "tEnd": 0.35,
+        "cellsPerL": 800,
+        "fanStep": 0.00025,
+        "viewDepth": 0.34,
+        "semianalytic": true,
+        "interactionMode": "characteristic",
+        "fanRecovery": true,
+        "fanContinuation": true,
+        "frames": 601,
+        "length": 1
+      },
+      "original": {
+        "ms": 5300.785986,
+        "steps": 493,
+        "t": 0.35,
+        "profiles": 69,
+        "longest": 0.007583333333333331,
+        "analyticUpdates": 4964,
+        "numericUpdates": 75332,
+        "maxConservation": 5.43158846473397e-20,
+        "mesh": {
+          "peakCells": 305,
+          "peakBytes": 12224,
+          "cellSteps": 94150,
+          "steps": 493,
+          "packedCellSteps": 0,
+          "maxSavedBytes": 0
+        },
+        "splitMerge": [
+          {
+            "t": 0.2164921550253397,
+            "kind": "split",
+            "before": 1,
+            "after": 3
+          },
+          {
+            "t": 0.21695531002619284,
+            "kind": "merge",
+            "before": 3,
+            "after": 2
+          },
+          {
+            "t": 0.21699999999999997,
+            "kind": "merge",
+            "before": 2,
+            "after": 1
+          },
+          {
+            "t": 0.22621315500057668,
+            "kind": "split",
+            "before": 1,
+            "after": 2
+          },
+          {
+            "t": 0.23849894265852545,
+            "kind": "merge",
+            "before": 2,
+            "after": 1
+          },
+          {
+            "t": 0.24091666666666664,
+            "kind": "split",
+            "before": 1,
+            "after": 2
+          },
+          {
+            "t": 0.24558333333333332,
+            "kind": "merge",
+            "before": 2,
+            "after": 1
+          },
+          {
+            "t": 0.24583453853625403,
+            "kind": "split",
+            "before": 1,
+            "after": 2
+          },
+          {
+            "t": 0.24791666666666667,
+            "kind": "split",
+            "before": 2,
+            "after": 3
+          },
+          {
+            "t": 0.24966666666666665,
+            "kind": "merge",
+            "before": 3,
+            "after": 2
+          },
+          {
+            "t": 0.25025,
+            "kind": "split",
+            "before": 2,
+            "after": 3
+          },
+          {
+            "t": 0.2549166666666666,
+            "kind": "split",
+            "before": 3,
+            "after": 4
+          },
+          {
+            "t": 0.25725,
+            "kind": "merge",
+            "before": 4,
+            "after": 3
+          },
+          {
+            "t": 0.26296315500085377,
+            "kind": "split",
+            "before": 3,
+            "after": 4
+          },
+          {
+            "t": 0.2647131550007529,
+            "kind": "merge",
+            "before": 4,
+            "after": 3
+          },
+          {
+            "t": 0.2649070878183484,
+            "kind": "split",
+            "before": 3,
+            "after": 5
+          },
+          {
+            "t": 0.26537024281901006,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.2654166666666667,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.2658798216674744,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.2676298216674304,
+            "kind": "split",
+            "before": 6,
+            "after": 7
+          },
+          {
+            "t": 0.26775,
+            "kind": "merge",
+            "before": 7,
+            "after": 5
+          },
+          {
+            "t": 0.26830448117022865,
+            "kind": "split",
+            "before": 5,
+            "after": 7
+          },
+          {
+            "t": 0.2687964883341272,
+            "kind": "merge",
+            "before": 7,
+            "after": 6
+          },
+          {
+            "t": 0.26891666666666664,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.26930844534498555,
+            "kind": "split",
+            "before": 5,
+            "after": 7
+          },
+          {
+            "t": 0.26949999999999996,
+            "kind": "merge",
+            "before": 7,
+            "after": 5
+          },
+          {
+            "t": 0.26996315500060236,
+            "kind": "split",
+            "before": 5,
+            "after": 7
+          },
+          {
+            "t": 0.2700833333333333,
+            "kind": "merge",
+            "before": 7,
+            "after": 5
+          },
+          {
+            "t": 0.27077556452053125,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.27125,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.2717131550009417,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.27241666666666664,
+            "kind": "merge",
+            "before": 6,
+            "after": 4
+          },
+          {
+            "t": 0.2728798216673407,
+            "kind": "split",
+            "before": 4,
+            "after": 5
+          },
+          {
+            "t": 0.27299999999999996,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.2735833333333333,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.27416666666666667,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.27475,
+            "kind": "merge",
+            "before": 6,
+            "after": 4
+          },
+          {
+            "t": 0.27517692204716837,
+            "kind": "split",
+            "before": 4,
+            "after": 5
+          },
+          {
+            "t": 0.2753333333333333,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.27591666666666664,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.2763798216675144,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.27708333333333335,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.2775464883341843,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.27825,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.27871315500091415,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.279296488334239,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.28104539874935125,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.28162982166747674,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.28251251792489696,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.28291666666666665,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.28337982166744313,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.2839631550008531,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.28454648833417867,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.2851298216674714,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.28583333333333333,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.28629648833404664,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.2868798216675198,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.287,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.28746315500084607,
+            "kind": "merge",
+            "before": 5,
+            "after": 4
+          },
+          {
+            "t": 0.2880464883342985,
+            "kind": "split",
+            "before": 4,
+            "after": 5
+          },
+          {
+            "t": 0.28875,
+            "kind": "merge",
+            "before": 5,
+            "after": 4
+          },
+          {
+            "t": 0.2892131550008531,
+            "kind": "split",
+            "before": 4,
+            "after": 5
+          },
+          {
+            "t": 0.28979648833421484,
+            "kind": "merge",
+            "before": 5,
+            "after": 4
+          },
+          {
+            "t": 0.2903798216674345,
+            "kind": "split",
+            "before": 4,
+            "after": 6
+          },
+          {
+            "t": 0.2909631550008531,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.2913152329781713,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.29225,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.29271315500085315,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.2932964883341809,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.2938798216675198,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.2942494713292627,
+            "kind": "split",
+            "before": 6,
+            "after": 7
+          },
+          {
+            "t": 0.2945833333333333,
+            "kind": "merge",
+            "before": 7,
+            "after": 5
+          },
+          {
+            "t": 0.2950464883341287,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.2956298216675122,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.29621315500064216,
+            "kind": "split",
+            "before": 5,
+            "after": 7
+          },
+          {
+            "t": 0.2967964883340961,
+            "kind": "merge",
+            "before": 7,
+            "after": 5
+          },
+          {
+            "t": 0.2971837096803541,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.29796315500074666,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.29854648833418646,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.29912982166742647,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.29924999999999996,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.30274999999999996,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.303052186382537,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.30333333333333334,
+            "kind": "split",
+            "before": 6,
+            "after": 7
+          },
+          {
+            "t": 0.3037964883341862,
+            "kind": "merge",
+            "before": 7,
+            "after": 5
+          },
+          {
+            "t": 0.30437982166751815,
+            "kind": "split",
+            "before": 5,
+            "after": 7
+          },
+          {
+            "t": 0.30498246055893585,
+            "kind": "merge",
+            "before": 7,
+            "after": 5
+          },
+          {
+            "t": 0.30554648833418,
+            "kind": "split",
+            "before": 5,
+            "after": 7
+          },
+          {
+            "t": 0.30598642473362847,
+            "kind": "merge",
+            "before": 7,
+            "after": 5
+          },
+          {
+            "t": 0.30671315500072655,
+            "kind": "split",
+            "before": 5,
+            "after": 7
+          },
+          {
+            "t": 0.3072964883342858,
+            "kind": "merge",
+            "before": 7,
+            "after": 5
+          },
+          {
+            "t": 0.30741666666666667,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.3079166989100415,
+            "kind": "split",
+            "before": 6,
+            "after": 7
+          },
+          {
+            "t": 0.308,
+            "kind": "merge",
+            "before": 7,
+            "after": 6
+          },
+          {
+            "t": 0.3089206630847199,
+            "kind": "split",
+            "before": 6,
+            "after": 7
+          },
+          {
+            "t": 0.30916666666666665,
+            "kind": "merge",
+            "before": 7,
+            "after": 6
+          },
+          {
+            "t": 0.3102131550008518,
+            "kind": "split",
+            "before": 6,
+            "after": 7
+          },
+          {
+            "t": 0.3103877822602656,
+            "kind": "split",
+            "before": 7,
+            "after": 8
+          },
+          {
+            "t": 0.31085093726093577,
+            "kind": "merge",
+            "before": 8,
+            "after": 7
+          },
+          {
+            "t": 0.31137982166746003,
+            "kind": "split",
+            "before": 7,
+            "after": 8
+          },
+          {
+            "t": 0.31185490143581135,
+            "kind": "merge",
+            "before": 8,
+            "after": 6
+          },
+          {
+            "t": 0.3120833333333333,
+            "kind": "merge",
+            "before": 6,
+            "after": 4
+          },
+          {
+            "t": 0.3125464883339302,
+            "kind": "split",
+            "before": 4,
+            "after": 6
+          },
+          {
+            "t": 0.3131298216674585,
+            "kind": "merge",
+            "before": 6,
+            "after": 4
+          },
+          {
+            "t": 0.31325,
+            "kind": "split",
+            "before": 4,
+            "after": 5
+          },
+          {
+            "t": 0.31378517561216657,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.3142964883340317,
+            "kind": "merge",
+            "before": 6,
+            "after": 4
+          },
+          {
+            "t": 0.3144166666666666,
+            "kind": "split",
+            "before": 4,
+            "after": 5
+          },
+          {
+            "t": 0.315,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.3154631550007456,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.3155833333333333,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.31616666666666665,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.31675,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.3179166666666667,
+            "kind": "split",
+            "before": 6,
+            "after": 7
+          },
+          {
+            "t": 0.31896315500083006,
+            "kind": "merge",
+            "before": 7,
+            "after": 6
+          },
+          {
+            "t": 0.31908333333333333,
+            "kind": "split",
+            "before": 6,
+            "after": 7
+          },
+          {
+            "t": 0.3196536523142708,
+            "kind": "merge",
+            "before": 7,
+            "after": 6
+          },
+          {
+            "t": 0.3201298216676028,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.32025,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.32065761648908564,
+            "kind": "split",
+            "before": 6,
+            "after": 7
+          },
+          {
+            "t": 0.32083333333333336,
+            "kind": "merge",
+            "before": 7,
+            "after": 6
+          },
+          {
+            "t": 0.32129648833418645,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.3214166666666667,
+            "kind": "split",
+            "before": 5,
+            "after": 7
+          },
+          {
+            "t": 0.322,
+            "kind": "merge",
+            "before": 7,
+            "after": 6
+          },
+          {
+            "t": 0.3225833333333333,
+            "kind": "split",
+            "before": 6,
+            "after": 7
+          },
+          {
+            "t": 0.32304648833430055,
+            "kind": "merge",
+            "before": 7,
+            "after": 6
+          },
+          {
+            "t": 0.3231666666666666,
+            "kind": "split",
+            "before": 6,
+            "after": 7
+          },
+          {
+            "t": 0.32359185484017705,
+            "kind": "merge",
+            "before": 7,
+            "after": 6
+          },
+          {
+            "t": 0.32375,
+            "kind": "split",
+            "before": 6,
+            "after": 7
+          },
+          {
+            "t": 0.3243333333333333,
+            "kind": "merge",
+            "before": 7,
+            "after": 6
+          },
+          {
+            "t": 0.324796488334149,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.32491666666666663,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.32596315500074174,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.3260833333333333,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.3271298216675124,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.32725,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.3278333333333333,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.3279932123668142,
+            "kind": "merge",
+            "before": 5,
+            "after": 4
+          },
+          {
+            "t": 0.32841666666666663,
+            "kind": "split",
+            "before": 4,
+            "after": 5
+          },
+          {
+            "t": 0.32946033154235993,
+            "kind": "merge",
+            "before": 5,
+            "after": 4
+          },
+          {
+            "t": 0.32958333333333334,
+            "kind": "split",
+            "before": 4,
+            "after": 5
+          },
+          {
+            "t": 0.3338616890689971,
+            "kind": "merge",
+            "before": 5,
+            "after": 4
+          },
+          {
+            "t": 0.33425,
+            "kind": "split",
+            "before": 4,
+            "after": 5
+          },
+          {
+            "t": 0.3367959274200885,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.3371666666666666,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.33891666666666664,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.33949999999999997,
+            "kind": "merge",
+            "before": 6,
+            "after": 4
+          },
+          {
+            "t": 0.33973016577118,
+            "kind": "split",
+            "before": 4,
+            "after": 5
+          },
+          {
+            "t": 0.3400833333333333,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.3406666666666666,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.34112982166754596,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.3418333333333333,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.34229648833412857,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.34299999999999997,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.343463155000773,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.3441315232978171,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.3446298216675191,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.34475,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.3453333333333333,
+            "kind": "merge",
+            "before": 5,
+            "after": 4
+          },
+          {
+            "t": 0.34591666666666665,
+            "kind": "split",
+            "before": 4,
+            "after": 5
+          },
+          {
+            "t": 0.34637982166744585,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.3465,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.34696315500081026,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.3476666666666667,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.3481298216674507,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.34883333333333333,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.34929648833413446,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.3498798216675192,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          }
+        ],
+        "fronts": [
+          {
+            "x": 0.2382779553039944,
+            "G": 0.6794035629523862,
+            "fam": "slow",
+            "kind": "shock"
+          },
+          {
+            "x": 0.378411404331225,
+            "G": 1.0811754409463556,
+            "fam": "fast",
+            "kind": "shock"
+          }
+        ],
+        "captures": 1,
+        "energy": 0.004706808029127471,
+        "kinematics": [
+          -5.291034266535072e-13,
+          -3.784617244926991e-10
+        ],
+        "gcl": 5.55653613398821e-17,
+        "remap": 1.126165264356217e-18,
+        "events": []
+      },
+      "adaptive": {
+        "ms": 4200.584097,
+        "steps": 493,
+        "t": 0.35,
+        "profiles": 36,
+        "longest": 0.061619005372920144,
+        "analyticUpdates": 5224,
+        "numericUpdates": 74922,
+        "maxConservation": 4.079850938286337e-20,
+        "mesh": {
+          "peakCells": 305,
+          "peakBytes": 12224,
+          "cellSteps": 92493,
+          "steps": 493,
+          "packedCellSteps": 5153,
+          "maxSavedBytes": 110
+        },
+        "splitMerge": [
+          {
+            "t": 0.2164921550253397,
+            "kind": "split",
+            "before": 1,
+            "after": 3
+          },
+          {
+            "t": 0.21695531002619284,
+            "kind": "merge",
+            "before": 3,
+            "after": 2
+          },
+          {
+            "t": 0.21699999999999997,
+            "kind": "merge",
+            "before": 2,
+            "after": 1
+          },
+          {
+            "t": 0.22621315500057668,
+            "kind": "split",
+            "before": 1,
+            "after": 2
+          },
+          {
+            "t": 0.23321315500088313,
+            "kind": "merge",
+            "before": 2,
+            "after": 1
+          },
+          {
+            "t": 0.23333333333333334,
+            "kind": "split",
+            "before": 1,
+            "after": 2
+          },
+          {
+            "t": 0.23379648833409808,
+            "kind": "merge",
+            "before": 2,
+            "after": 1
+          },
+          {
+            "t": 0.23741666666666664,
+            "kind": "split",
+            "before": 1,
+            "after": 2
+          },
+          {
+            "t": 0.24791666666666667,
+            "kind": "split",
+            "before": 2,
+            "after": 3
+          },
+          {
+            "t": 0.2485,
+            "kind": "merge",
+            "before": 3,
+            "after": 2
+          },
+          {
+            "t": 0.2501298216674849,
+            "kind": "split",
+            "before": 2,
+            "after": 3
+          },
+          {
+            "t": 0.2507131550008812,
+            "kind": "merge",
+            "before": 3,
+            "after": 2
+          },
+          {
+            "t": 0.252,
+            "kind": "split",
+            "before": 2,
+            "after": 3
+          },
+          {
+            "t": 0.25421315500090264,
+            "kind": "merge",
+            "before": 3,
+            "after": 2
+          },
+          {
+            "t": 0.2549166666666666,
+            "kind": "split",
+            "before": 2,
+            "after": 4
+          },
+          {
+            "t": 0.2561043727650741,
+            "kind": "merge",
+            "before": 4,
+            "after": 3
+          },
+          {
+            "t": 0.2624360044681109,
+            "kind": "split",
+            "before": 3,
+            "after": 4
+          },
+          {
+            "t": 0.26412982166743015,
+            "kind": "merge",
+            "before": 4,
+            "after": 3
+          },
+          {
+            "t": 0.26425,
+            "kind": "split",
+            "before": 3,
+            "after": 4
+          },
+          {
+            "t": 0.2649070878183484,
+            "kind": "split",
+            "before": 4,
+            "after": 7
+          },
+          {
+            "t": 0.2653702428192015,
+            "kind": "merge",
+            "before": 7,
+            "after": 6
+          },
+          {
+            "t": 0.2654166666666667,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.26587982166736623,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.2676298216675891,
+            "kind": "split",
+            "before": 6,
+            "after": 7
+          },
+          {
+            "t": 0.26775,
+            "kind": "merge",
+            "before": 7,
+            "after": 5
+          },
+          {
+            "t": 0.2683044811702777,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.2683333333333333,
+            "kind": "split",
+            "before": 6,
+            "after": 7
+          },
+          {
+            "t": 0.26879648833418646,
+            "kind": "merge",
+            "before": 7,
+            "after": 6
+          },
+          {
+            "t": 0.26891666666666664,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.26930844534498555,
+            "kind": "split",
+            "before": 5,
+            "after": 7
+          },
+          {
+            "t": 0.26949999999999996,
+            "kind": "merge",
+            "before": 7,
+            "after": 5
+          },
+          {
+            "t": 0.27077556452053125,
+            "kind": "split",
+            "before": 5,
+            "after": 7
+          },
+          {
+            "t": 0.2712387195213131,
+            "kind": "merge",
+            "before": 7,
+            "after": 5
+          },
+          {
+            "t": 0.2717131550009025,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.27224268369607696,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.27241666666666664,
+            "kind": "merge",
+            "before": 5,
+            "after": 4
+          },
+          {
+            "t": 0.27287982166751107,
+            "kind": "split",
+            "before": 4,
+            "after": 5
+          },
+          {
+            "t": 0.2734631550008233,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.2735833333333333,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.2746298216675327,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.27475,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.27517692204716837,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.27591666666666664,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.2763798216675199,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.27708333333333335,
+            "kind": "merge",
+            "before": 6,
+            "after": 4
+          },
+          {
+            "t": 0.2775464883341805,
+            "kind": "split",
+            "before": 4,
+            "after": 5
+          },
+          {
+            "t": 0.27825,
+            "kind": "merge",
+            "before": 5,
+            "after": 4
+          },
+          {
+            "t": 0.27871315500084604,
+            "kind": "split",
+            "before": 4,
+            "after": 5
+          },
+          {
+            "t": 0.27929648833409226,
+            "kind": "merge",
+            "before": 5,
+            "after": 4
+          },
+          {
+            "t": 0.27941666666666665,
+            "kind": "split",
+            "before": 4,
+            "after": 5
+          },
+          {
+            "t": 0.28,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.2804631550008531,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.2811666666666666,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.28162982166746575,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.28174999999999994,
+            "kind": "merge",
+            "before": 5,
+            "after": 4
+          },
+          {
+            "t": 0.2822131550008531,
+            "kind": "split",
+            "before": 4,
+            "after": 5
+          },
+          {
+            "t": 0.2833798216674322,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.2839631550008531,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.28512982166751816,
+            "kind": "merge",
+            "before": 5,
+            "after": 4
+          },
+          {
+            "t": 0.28583333333333333,
+            "kind": "split",
+            "before": 4,
+            "after": 6
+          },
+          {
+            "t": 0.28629648833424,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.28687982166740905,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.28746315500083813,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.2875833333333333,
+            "kind": "merge",
+            "before": 5,
+            "after": 4
+          },
+          {
+            "t": 0.28804648833418645,
+            "kind": "split",
+            "before": 4,
+            "after": 5
+          },
+          {
+            "t": 0.28875,
+            "kind": "merge",
+            "before": 5,
+            "after": 4
+          },
+          {
+            "t": 0.2892131550007642,
+            "kind": "split",
+            "before": 4,
+            "after": 5
+          },
+          {
+            "t": 0.2897964883339238,
+            "kind": "merge",
+            "before": 5,
+            "after": 4
+          },
+          {
+            "t": 0.2903798216674782,
+            "kind": "split",
+            "before": 4,
+            "after": 5
+          },
+          {
+            "t": 0.2909631550008531,
+            "kind": "merge",
+            "before": 5,
+            "after": 4
+          },
+          {
+            "t": 0.2913152329781713,
+            "kind": "split",
+            "before": 4,
+            "after": 5
+          },
+          {
+            "t": 0.2916666666666667,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.29212982166733215,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.29271315500085304,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.2932964883339381,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.29387982166751925,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.2942494713292627,
+            "kind": "split",
+            "before": 6,
+            "after": 7
+          },
+          {
+            "t": 0.2945833333333333,
+            "kind": "merge",
+            "before": 7,
+            "after": 5
+          },
+          {
+            "t": 0.29504648833418573,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.29562982166756524,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.2962131550008528,
+            "kind": "split",
+            "before": 5,
+            "after": 7
+          },
+          {
+            "t": 0.29679648833425076,
+            "kind": "merge",
+            "before": 7,
+            "after": 5
+          },
+          {
+            "t": 0.2971837096803541,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.2979631550008031,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.29854648833409214,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.29912982166724744,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.29924999999999996,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.30216666666666664,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.3026298216674524,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.30274999999999996,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.303052186382537,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.30333333333333334,
+            "kind": "split",
+            "before": 6,
+            "after": 7
+          },
+          {
+            "t": 0.30379648833414113,
+            "kind": "merge",
+            "before": 7,
+            "after": 5
+          },
+          {
+            "t": 0.3043798216675198,
+            "kind": "split",
+            "before": 5,
+            "after": 7
+          },
+          {
+            "t": 0.30498246055893574,
+            "kind": "merge",
+            "before": 7,
+            "after": 5
+          },
+          {
+            "t": 0.3055464883339946,
+            "kind": "split",
+            "before": 5,
+            "after": 7
+          },
+          {
+            "t": 0.30598642473362847,
+            "kind": "merge",
+            "before": 7,
+            "after": 5
+          },
+          {
+            "t": 0.30625,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.3067131550008438,
+            "kind": "split",
+            "before": 6,
+            "after": 7
+          },
+          {
+            "t": 0.30683333333333335,
+            "kind": "merge",
+            "before": 7,
+            "after": 6
+          },
+          {
+            "t": 0.3072964883341796,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.30741666666666667,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.3079166989098994,
+            "kind": "split",
+            "before": 6,
+            "after": 7
+          },
+          {
+            "t": 0.308,
+            "kind": "merge",
+            "before": 7,
+            "after": 6
+          },
+          {
+            "t": 0.3089206630847199,
+            "kind": "split",
+            "before": 6,
+            "after": 7
+          },
+          {
+            "t": 0.30916666666666665,
+            "kind": "merge",
+            "before": 7,
+            "after": 6
+          },
+          {
+            "t": 0.31021315500081503,
+            "kind": "split",
+            "before": 6,
+            "after": 7
+          },
+          {
+            "t": 0.3103877822602656,
+            "kind": "split",
+            "before": 7,
+            "after": 8
+          },
+          {
+            "t": 0.3108509372610892,
+            "kind": "merge",
+            "before": 8,
+            "after": 7
+          },
+          {
+            "t": 0.3109166666666666,
+            "kind": "merge",
+            "before": 7,
+            "after": 6
+          },
+          {
+            "t": 0.311379821667519,
+            "kind": "split",
+            "before": 6,
+            "after": 8
+          },
+          {
+            "t": 0.31185490143581135,
+            "kind": "merge",
+            "before": 8,
+            "after": 4
+          },
+          {
+            "t": 0.3120833333333333,
+            "kind": "merge",
+            "before": 4,
+            "after": 3
+          },
+          {
+            "t": 0.3125464883341326,
+            "kind": "split",
+            "before": 3,
+            "after": 6
+          },
+          {
+            "t": 0.3131298216675182,
+            "kind": "merge",
+            "before": 6,
+            "after": 4
+          },
+          {
+            "t": 0.31332202061135705,
+            "kind": "split",
+            "before": 4,
+            "after": 6
+          },
+          {
+            "t": 0.3142964883341857,
+            "kind": "merge",
+            "before": 6,
+            "after": 4
+          },
+          {
+            "t": 0.3144166666666666,
+            "kind": "split",
+            "before": 4,
+            "after": 5
+          },
+          {
+            "t": 0.31546315500085104,
+            "kind": "merge",
+            "before": 5,
+            "after": 4
+          },
+          {
+            "t": 0.3155833333333333,
+            "kind": "split",
+            "before": 4,
+            "after": 5
+          },
+          {
+            "t": 0.3160464883342185,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.31616666666666665,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.31675,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.3179166666666667,
+            "kind": "split",
+            "before": 6,
+            "after": 7
+          },
+          {
+            "t": 0.31896315500073347,
+            "kind": "merge",
+            "before": 7,
+            "after": 6
+          },
+          {
+            "t": 0.31908333333333333,
+            "kind": "split",
+            "before": 6,
+            "after": 7
+          },
+          {
+            "t": 0.31965365231422976,
+            "kind": "merge",
+            "before": 7,
+            "after": 6
+          },
+          {
+            "t": 0.32012982166745135,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.32025,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.32065761648908564,
+            "kind": "split",
+            "before": 6,
+            "after": 7
+          },
+          {
+            "t": 0.32083333333333336,
+            "kind": "merge",
+            "before": 7,
+            "after": 6
+          },
+          {
+            "t": 0.3212964883340668,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.3214166666666667,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.32187982166743245,
+            "kind": "split",
+            "before": 6,
+            "after": 7
+          },
+          {
+            "t": 0.322,
+            "kind": "merge",
+            "before": 7,
+            "after": 6
+          },
+          {
+            "t": 0.32212473566463135,
+            "kind": "split",
+            "before": 6,
+            "after": 7
+          },
+          {
+            "t": 0.32359185484017705,
+            "kind": "merge",
+            "before": 7,
+            "after": 6
+          },
+          {
+            "t": 0.32375,
+            "kind": "split",
+            "before": 6,
+            "after": 7
+          },
+          {
+            "t": 0.3243333333333333,
+            "kind": "merge",
+            "before": 7,
+            "after": 6
+          },
+          {
+            "t": 0.32479648833416536,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.32491666666666663,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.32596315500085143,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.3260833333333333,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.32712982166749344,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.32725,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.3278333333333333,
+            "kind": "merge",
+            "before": 6,
+            "after": 5
+          },
+          {
+            "t": 0.3279932123668142,
+            "kind": "merge",
+            "before": 5,
+            "after": 4
+          },
+          {
+            "t": 0.32841666666666663,
+            "kind": "split",
+            "before": 4,
+            "after": 5
+          },
+          {
+            "t": 0.32946033154235993,
+            "kind": "merge",
+            "before": 5,
+            "after": 4
+          },
+          {
+            "t": 0.32958333333333334,
+            "kind": "split",
+            "before": 4,
+            "after": 5
+          },
+          {
+            "t": 0.3338616890689971,
+            "kind": "merge",
+            "before": 5,
+            "after": 4
+          },
+          {
+            "t": 0.3371666666666666,
+            "kind": "split",
+            "before": 4,
+            "after": 5
+          },
+          {
+            "t": 0.33949999999999997,
+            "kind": "merge",
+            "before": 5,
+            "after": 4
+          },
+          {
+            "t": 0.3400833333333333,
+            "kind": "split",
+            "before": 4,
+            "after": 5
+          },
+          {
+            "t": 0.3406666666666666,
+            "kind": "merge",
+            "before": 5,
+            "after": 4
+          },
+          {
+            "t": 0.34112982166746436,
+            "kind": "split",
+            "before": 4,
+            "after": 5
+          },
+          {
+            "t": 0.3418333333333333,
+            "kind": "merge",
+            "before": 5,
+            "after": 4
+          },
+          {
+            "t": 0.3422964883342,
+            "kind": "split",
+            "before": 4,
+            "after": 5
+          },
+          {
+            "t": 0.34299999999999997,
+            "kind": "merge",
+            "before": 5,
+            "after": 4
+          },
+          {
+            "t": 0.34346315500072744,
+            "kind": "split",
+            "before": 4,
+            "after": 5
+          },
+          {
+            "t": 0.3441315232978171,
+            "kind": "merge",
+            "before": 5,
+            "after": 4
+          },
+          {
+            "t": 0.3446298216674182,
+            "kind": "split",
+            "before": 4,
+            "after": 5
+          },
+          {
+            "t": 0.3453333333333333,
+            "kind": "merge",
+            "before": 5,
+            "after": 4
+          },
+          {
+            "t": 0.34591666666666665,
+            "kind": "split",
+            "before": 4,
+            "after": 5
+          },
+          {
+            "t": 0.3465,
+            "kind": "merge",
+            "before": 5,
+            "after": 4
+          },
+          {
+            "t": 0.34696315500077085,
+            "kind": "split",
+            "before": 4,
+            "after": 5
+          },
+          {
+            "t": 0.3476666666666667,
+            "kind": "merge",
+            "before": 5,
+            "after": 4
+          },
+          {
+            "t": 0.34812982166751955,
+            "kind": "split",
+            "before": 4,
+            "after": 5
+          },
+          {
+            "t": 0.34825,
+            "kind": "split",
+            "before": 5,
+            "after": 6
+          },
+          {
+            "t": 0.34853288082445427,
+            "kind": "merge",
+            "before": 6,
+            "after": 4
+          },
+          {
+            "t": 0.34883333333333333,
+            "kind": "merge",
+            "before": 4,
+            "after": 3
+          },
+          {
+            "t": 0.3492964883340901,
+            "kind": "split",
+            "before": 3,
+            "after": 4
+          }
+        ],
+        "fronts": [
+          {
+            "x": 0.23827795617714484,
+            "G": 0.6794035612186019,
+            "fam": "slow",
+            "kind": "shock"
+          },
+          {
+            "x": 0.3784114043312246,
+            "G": 1.0811754409463556,
+            "fam": "fast",
+            "kind": "shock"
+          }
+        ],
+        "captures": 1,
+        "energy": 0.0029238005432715556,
+        "kinematics": [
+          -5.291042669101909e-13,
+          -3.784617238911139e-10
+        ],
+        "gcl": 5.55653613398821e-17,
+        "remap": 5.432760071848366e-19,
+        "events": []
+      },
+      "difference": {
+        "stateL1": 0.000002907983591543725,
+        "tractionL1": 0.000002306939033692182,
+        "maxStateDistance": 0.0003861870537141719
+      }
+    },
+    {
+      "name": "disjoint",
+      "input": {
+        "materialName": "Материал 2 — демонстрационный (p0 = s0 = 0)",
+        "pulseName": "Демонстрация метода: разделение и слияние областей",
+        "material": {
+          "lambda": 0.3380281690140845,
+          "mu": 0.33098591549295775,
+          "nu": 0.147887323943662,
+          "alpha": 0.08450704225352113,
+          "beta": -0.02112676056338028
+        },
+        "F0": [
+          0,
+          0,
+          0
+        ],
+        "pulses": [
+          {
+            "start": 0,
+            "duration": 0.08,
+            "d": 0.002,
+            "h": 0.002
+          },
+          {
+            "start": 0.185,
+            "duration": 0.004,
+            "d": 0.001,
+            "h": 0
+          }
+        ],
+        "tEnd": 0.19,
+        "cellsPerL": 400,
+        "fanStep": 0.00025,
+        "viewDepth": 0.235,
+        "semianalytic": true,
+        "interactionMode": "characteristic",
+        "fanRecovery": false,
+        "fanContinuation": false,
+        "frames": 601,
+        "length": 1
+      },
+      "original": {
+        "ms": 14225.700228,
+        "steps": 42,
+        "t": 0.19,
+        "profiles": 0,
+        "longest": 0,
+        "analyticUpdates": 0,
+        "numericUpdates": 801,
+        "maxConservation": 0,
+        "mesh": {
+          "peakCells": 51,
+          "peakBytes": 2080,
+          "cellSteps": 1175,
+          "steps": 42,
+          "packedCellSteps": 0,
+          "maxSavedBytes": 0
+        },
+        "splitMerge": [
+          {
+            "t": 0.17842015934566421,
+            "kind": "split",
+            "before": 1,
+            "after": 2
+          },
+          {
+            "t": 0.17859999999999998,
+            "kind": "merge",
+            "before": 2,
+            "after": 1
+          },
+          {
+            "t": 0.185,
+            "kind": "split",
+            "before": 1,
+            "after": 3
+          },
+          {
+            "t": 0.1881,
+            "kind": "merge",
+            "before": 3,
+            "after": 2
+          }
+        ],
+        "fronts": [
+          {
+            "x": 0.003416070517507751,
+            "G": 0.6831839925176463,
+            "fam": "slow",
+            "kind": "shock"
+          },
+          {
+            "x": 0.005392376404079376,
+            "G": 1.0784752801402007,
+            "fam": "fast",
+            "kind": "shock"
+          },
+          {
+            "x": 0.06145276129241223,
+            "G": 0.5586614662947236,
+            "fam": "slow",
+            "kind": "shock"
+          },
+          {
+            "x": 0.11126706329376534,
+            "G": 1.0115139325410185,
+            "fam": "fast",
+            "kind": "shock",
+            "sonic": 1
+          },
+          {
+            "x": 0.20542981392851484,
+            "G": 1.0812095469921834,
+            "fam": "fast",
+            "kind": "shock"
+          }
+        ],
+        "captures": 1,
+        "energy": 0.003113319452041703,
+        "kinematics": [
+          5.209022559674774e-9,
+          1.1578056099633988e-8
+        ],
+        "gcl": 1.0842021724855044e-19,
+        "remap": 3.426036245093337e-20,
+        "events": []
+      },
+      "adaptive": {
+        "ms": 14219.862339000003,
+        "steps": 58,
+        "t": 0.19,
+        "profiles": 0,
+        "longest": 0,
+        "analyticUpdates": 0,
+        "numericUpdates": 771,
+        "maxConservation": 0,
+        "mesh": {
+          "peakCells": 22,
+          "peakBytes": 896,
+          "packedCellSteps": 0,
+          "maxSavedBytes": 0,
+          "cellSteps": 799,
+          "steps": 58
+        },
+        "clocks": [
+          {
+            "steps": 18,
+            "from": 0.185,
+            "to": 0.19
+          },
+          {
+            "steps": 40,
+            "from": 0.17842015934566421,
+            "to": 0.19
+          }
+        ],
+        "splitMerge": [
+          {
+            "t": 0.17859999999999998,
+            "before": 2,
+            "after": 1,
+            "kind": "merge"
+          },
+          {
+            "t": 0.185,
+            "before": 1,
+            "after": 3,
+            "kind": "split"
+          },
+          {
+            "t": 0.18873333333333334,
+            "before": 3,
+            "after": 2,
+            "kind": "merge"
+          },
+          {
+            "t": 0.189,
+            "before": 2,
+            "after": 3,
+            "kind": "split"
+          }
+        ],
+        "fronts": [
+          {
+            "x": 0.003416059999852468,
+            "G": 0.6831507788695457,
+            "fam": "slow",
+            "kind": "shock"
+          },
+          {
+            "x": 0.005392376404077872,
+            "G": 1.0784752801398843,
+            "fam": "fast",
+            "kind": "shock"
+          },
+          {
+            "x": 0.06145276129241223,
+            "G": 0.5586614662946566,
+            "fam": "slow",
+            "kind": "shock"
+          },
+          {
+            "x": 0.1112670629427305,
+            "G": 1.0115164494576534,
+            "fam": "fast",
+            "kind": "shock",
+            "sonic": 1
+          },
+          {
+            "x": 0.20542981392851484,
+            "G": 1.0812095469921834,
+            "fam": "fast",
+            "kind": "shock"
+          }
+        ],
+        "captures": 0,
+        "energy": 0.0030872297595682207,
+        "kinematics": [
+          5.165624850881224e-9,
+          1.201166364373711e-8
+        ],
+        "gcl": 1.0842021724855044e-19,
+        "remap": 2.5216129583503275e-20,
+        "events": []
+      },
+      "difference": {
+        "stateL1": 9.22586631203189e-7,
+        "tractionL1": 6.097899294606716e-7,
+        "maxStateDistance": 0.00032058958579774075
+      }
+    },
+    {
+      "name": "topology",
+      "input": {
+        "materialName": "Материал 2 — демонстрационный (p0 = s0 = 0)",
+        "pulseName": "Демонстрация метода: разделение и слияние областей",
+        "material": {
+          "lambda": 0.3380281690140845,
+          "mu": 0.33098591549295775,
+          "nu": 0.147887323943662,
+          "alpha": 0.08450704225352113,
+          "beta": -0.02112676056338028
+        },
+        "F0": [
+          0,
+          0,
+          0
+        ],
+        "pulses": [
+          {
+            "start": 0,
+            "duration": 0.08,
+            "d": 0.002,
+            "h": 0.002
+          },
+          {
+            "start": 0.185,
+            "duration": 0.004,
+            "d": 0.001,
+            "h": 0
+          }
+        ],
+        "tEnd": 0.21,
+        "cellsPerL": 400,
+        "fanStep": 0.00025,
+        "viewDepth": 0.235,
+        "semianalytic": true,
+        "interactionMode": "characteristic",
+        "fanRecovery": false,
+        "fanContinuation": false,
+        "frames": 601,
+        "length": 1
+      },
+      "original": {
+        "ms": 12132.781973999998,
+        "steps": 104,
+        "t": 0.21,
+        "profiles": 0,
+        "longest": 0,
+        "analyticUpdates": 0,
+        "numericUpdates": 4262,
+        "maxConservation": 0,
+        "mesh": {
+          "peakCells": 65,
+          "peakBytes": 2632,
+          "cellSteps": 4923,
+          "steps": 104,
+          "packedCellSteps": 0,
+          "maxSavedBytes": 0
+        },
+        "splitMerge": [
+          {
+            "t": 0.185,
+            "kind": "split",
+            "before": 1,
+            "after": 3
+          },
+          {
+            "t": 0.18760000000000002,
+            "kind": "merge",
+            "before": 3,
+            "after": 2
+          },
+          {
+            "t": 0.20264999999999997,
+            "kind": "merge",
+            "before": 2,
+            "after": 1
+          }
+        ],
+        "fronts": [
+          {
+            "x": 0.026961834356407116,
+            "G": 1.0784700627344788,
+            "fam": "fast",
+            "kind": "shock"
+          },
+          {
+            "x": 0.07262578239784141,
+            "G": 0.5585955172768823,
+            "fam": "slow",
+            "kind": "shock"
+          },
+          {
+            "x": 0.13149701644710546,
+            "G": 1.0114832984883424,
+            "fam": "fast",
+            "kind": "shock",
+            "sonic": 1
+          },
+          {
+            "x": 0.2270540048683585,
+            "G": 1.0812095469921834,
+            "fam": "fast",
+            "kind": "shock"
+          }
+        ],
+        "captures": 1,
+        "energy": 0.005684127369278517,
+        "kinematics": [
+          5.209767016769486e-9,
+          1.1556497819516318e-8
+        ],
+        "gcl": 1.0842021724855044e-19,
+        "remap": 3.062524902354546e-20,
+        "events": []
+      },
+      "adaptive": {
+        "ms": 12059.728072999998,
+        "steps": 175,
+        "t": 0.21,
+        "profiles": 0,
+        "longest": 0,
+        "analyticUpdates": 0,
+        "numericUpdates": 4101,
+        "maxConservation": 0,
+        "mesh": {
+          "peakCells": 65,
+          "peakBytes": 2632,
+          "cellSteps": 4242,
+          "steps": 175,
+          "packedCellSteps": 0,
+          "maxSavedBytes": 0
+        },
+        "clocks": [
+          {
+            "steps": 72,
+            "from": 0.185,
+            "to": 0.2072
+          },
+          {
+            "steps": 92,
+            "from": 0.17842015934566421,
+            "to": 0.2072
+          }
+        ],
+        "join": {
+          "time": 0.2072,
+          "components": 2,
+          "residual": 2.710505431213761e-20
+        },
+        "splitMerge": [
+          {
+            "t": 0.17885,
+            "before": 2,
+            "after": 1,
+            "kind": "merge"
+          },
+          {
+            "t": 0.185,
+            "before": 1,
+            "after": 3,
+            "kind": "split"
+          },
+          {
+            "t": 0.18655,
+            "before": 3,
+            "after": 2,
+            "kind": "merge"
+          },
+          {
+            "t": 0.18935,
+            "before": 2,
+            "after": 3,
+            "kind": "split"
+          },
+          {
+            "t": 0.18969999999999998,
+            "before": 3,
+            "after": 2,
+            "kind": "merge"
+          },
+          {
+            "t": 0.19055,
+            "before": 2,
+            "after": 3,
+            "kind": "split"
+          },
+          {
+            "t": 0.19319999999999998,
+            "before": 3,
+            "after": 2,
+            "kind": "merge"
+          },
+          {
+            "t": 0.193325,
+            "before": 2,
+            "after": 3,
+            "kind": "split"
+          },
+          {
+            "t": 0.1956880637382657,
+            "before": 3,
+            "after": 4,
+            "kind": "split"
+          },
+          {
+            "t": 0.1974,
+            "before": 4,
+            "after": 3,
+            "kind": "merge"
+          },
+          {
+            "t": 0.2072,
+            "kind": "merge",
+            "before": 3,
+            "after": 2
+          },
+          {
+            "t": 0.20735312500000003,
+            "kind": "merge",
+            "before": 2,
+            "after": 1
+          }
+        ],
+        "fronts": [
+          {
+            "x": 0.026961834016576442,
+            "G": 1.078470025693763,
+            "fam": "fast",
+            "kind": "shock"
+          },
+          {
+            "x": 0.07262572539886546,
+            "G": 0.558585912412329,
+            "fam": "slow",
+            "kind": "shock"
+          },
+          {
+            "x": 0.1314970172017783,
+            "G": 1.0114835778573827,
+            "fam": "fast",
+            "kind": "shock",
+            "sonic": 1
+          },
+          {
+            "x": 0.2270540048683585,
+            "G": 1.0812095469921834,
+            "fam": "fast",
+            "kind": "shock"
+          }
+        ],
+        "captures": 1,
+        "energy": 0.005966899799890202,
+        "kinematics": [
+          5.16609825301469e-9,
+          1.183125977790027e-8
+        ],
+        "gcl": 1.0842021724855044e-19,
+        "remap": 2.9854156575951736e-20,
+        "events": []
+      },
+      "difference": {
+        "stateL1": 4.915208250304779e-7,
+        "tractionL1": 2.0554550670336574e-7,
+        "maxStateDistance": 0.00003488570706251475
+      }
+    }
+  ],
+  "controls": [
+    {
+      "input": {
+        "materialName": "Материал 2 — демонстрационный (p0 = s0 = 0)",
+        "pulseName": "Демонстрация метода: разделение и слияние областей",
+        "material": {
+          "lambda": 0.3380281690140845,
+          "mu": 0.33098591549295775,
+          "nu": 0.147887323943662,
+          "alpha": 0.08450704225352113,
+          "beta": -0.02112676056338028
+        },
+        "F0": [
+          0,
+          0,
+          0
+        ],
+        "pulses": [
+          {
+            "start": 0,
+            "duration": 0.08,
+            "d": 0.002,
+            "h": 0.002
+          },
+          {
+            "start": 0.185,
+            "duration": 0.004,
+            "d": 0.001,
+            "h": 0
+          }
+        ],
+        "tEnd": 0.21,
+        "cellsPerL": 400,
+        "fanStep": 0.00025,
+        "viewDepth": 0.235,
+        "semianalytic": true,
+        "interactionMode": "fixed",
+        "fanRecovery": false,
+        "fanContinuation": false,
+        "frames": 601,
+        "length": 1,
+        "adaptiveBlocks": false
+      },
+      "ms": 11635.72608,
+      "steps": 96,
+      "t": 0.21,
+      "profiles": 0,
+      "longest": 0,
+      "analyticUpdates": 0,
+      "numericUpdates": 6237,
+      "maxConservation": 0,
+      "mesh": {
+        "peakCells": 66,
+        "peakBytes": 2680,
+        "cellSteps": 6237,
+        "steps": 96,
+        "packedCellSteps": 0,
+        "maxSavedBytes": 0
+      },
+      "fronts": [
+        {
+          "x": 0.026961834372218642,
+          "G": 1.078470064009834,
+          "fam": "fast",
+          "kind": "shock"
+        },
+        {
+          "x": 0.07262578695514521,
+          "G": 0.5585983754528085,
+          "fam": "slow",
+          "kind": "shock"
+        },
+        {
+          "x": 0.1314970153402462,
+          "G": 1.0114834113609166,
+          "fam": "fast",
+          "kind": "shock",
+          "sonic": 1
+        },
+        {
+          "x": 0.2270540048683585,
+          "G": 1.0812095469921834,
+          "fam": "fast",
+          "kind": "shock"
+        }
+      ],
+      "captures": 0,
+      "energy": 0.006122306280885184,
+      "kinematics": [
+        5.1395599495859725e-9,
+        1.1749272858747667e-8
+      ],
+      "remap": 0,
+      "events": []
+    },
+    {
+      "input": {
+        "materialName": "Материал 2 — демонстрационный (p0 = s0 = 0)",
+        "pulseName": "Демонстрация метода: разделение и слияние областей",
+        "material": {
+          "lambda": 0.3380281690140845,
+          "mu": 0.33098591549295775,
+          "nu": 0.147887323943662,
+          "alpha": 0.08450704225352113,
+          "beta": -0.02112676056338028
+        },
+        "F0": [
+          0,
+          0,
+          0
+        ],
+        "pulses": [
+          {
+            "start": 0,
+            "duration": 0.08,
+            "d": 0.002,
+            "h": 0.002
+          },
+          {
+            "start": 0.185,
+            "duration": 0.004,
+            "d": 0.001,
+            "h": 0
+          }
+        ],
+        "tEnd": 0.21,
+        "cellsPerL": 400,
+        "fanStep": 0.00025,
+        "viewDepth": 0.235,
+        "semianalytic": true,
+        "interactionMode": "dynamic",
+        "fanRecovery": false,
+        "fanContinuation": false,
+        "frames": 601,
+        "length": 1,
+        "adaptiveBlocks": false
+      },
+      "ms": 13478.170356999995,
+      "steps": 105,
+      "t": 0.21,
+      "profiles": 0,
+      "longest": 0,
+      "analyticUpdates": 0,
+      "numericUpdates": 5045,
+      "maxConservation": 0,
+      "mesh": {
+        "peakCells": 65,
+        "peakBytes": 2640,
+        "cellSteps": 5045,
+        "steps": 105,
+        "packedCellSteps": 0,
+        "maxSavedBytes": 0
+      },
+      "fronts": [
+        {
+          "x": 0.026961834378954982,
+          "G": 1.0784700648711298,
+          "fam": "fast",
+          "kind": "shock"
+        },
+        {
+          "x": 0.0726257874213327,
+          "G": 0.5585980936180044,
+          "fam": "slow",
+          "kind": "shock"
+        },
+        {
+          "x": 0.13149701533972152,
+          "G": 1.0114833572219066,
+          "fam": "fast",
+          "kind": "shock",
+          "sonic": 1
+        },
+        {
+          "x": 0.2270540048683585,
+          "G": 1.0812095469921834,
+          "fam": "fast",
+          "kind": "shock"
+        }
+      ],
+      "captures": 1,
+      "energy": 0.005899808687762687,
+      "kinematics": [
+        5.188297278157757e-9,
+        1.166011829608184e-8
+      ],
+      "remap": 3.0540207233327645e-20,
+      "events": []
+    },
+    {
+      "input": {
+        "materialName": "Материал 2 — демонстрационный (p0 = s0 = 0)",
+        "pulseName": "Демонстрация метода: разделение и слияние областей",
+        "material": {
+          "lambda": 0.3380281690140845,
+          "mu": 0.33098591549295775,
+          "nu": 0.147887323943662,
+          "alpha": 0.08450704225352113,
+          "beta": -0.02112676056338028
+        },
+        "F0": [
+          0,
+          0,
+          0
+        ],
+        "pulses": [
+          {
+            "start": 0,
+            "duration": 0.08,
+            "d": 0.002,
+            "h": 0.002
+          },
+          {
+            "start": 0.185,
+            "duration": 0.004,
+            "d": 0.001,
+            "h": 0
+          }
+        ],
+        "tEnd": 0.21,
+        "cellsPerL": 400,
+        "fanStep": 0.00025,
+        "viewDepth": 0.235,
+        "semianalytic": true,
+        "interactionMode": "characteristic",
+        "fanRecovery": false,
+        "fanContinuation": false,
+        "frames": 601,
+        "length": 1,
+        "adaptiveBlocks": false
+      },
+      "ms": 17601.492874999996,
+      "steps": 104,
+      "t": 0.21,
+      "profiles": 0,
+      "longest": 0,
+      "analyticUpdates": 0,
+      "numericUpdates": 4262,
+      "maxConservation": 0,
+      "mesh": {
+        "peakCells": 65,
+        "peakBytes": 2632,
+        "cellSteps": 4923,
+        "steps": 104,
+        "packedCellSteps": 0,
+        "maxSavedBytes": 0
+      },
+      "splitMerge": [
+        {
+          "t": 0.185,
+          "kind": "split",
+          "before": 1,
+          "after": 3
+        },
+        {
+          "t": 0.18760000000000002,
+          "kind": "merge",
+          "before": 3,
+          "after": 2
+        },
+        {
+          "t": 0.20264999999999997,
+          "kind": "merge",
+          "before": 2,
+          "after": 1
+        }
+      ],
+      "fronts": [
+        {
+          "x": 0.026961834356407116,
+          "G": 1.0784700627344788,
+          "fam": "fast",
+          "kind": "shock"
+        },
+        {
+          "x": 0.07262578239784141,
+          "G": 0.5585955172768823,
+          "fam": "slow",
+          "kind": "shock"
+        },
+        {
+          "x": 0.13149701644710546,
+          "G": 1.0114832984883424,
+          "fam": "fast",
+          "kind": "shock",
+          "sonic": 1
+        },
+        {
+          "x": 0.2270540048683585,
+          "G": 1.0812095469921834,
+          "fam": "fast",
+          "kind": "shock"
+        }
+      ],
+      "captures": 1,
+      "energy": 0.005684127369278517,
+      "kinematics": [
+        5.209767016769486e-9,
+        1.1556497819516318e-8
+      ],
+      "gcl": 1.0842021724855044e-19,
+      "remap": 3.062524902354546e-20,
+      "events": []
+    }
+  ]
+}
