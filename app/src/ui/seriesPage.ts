@@ -13,7 +13,7 @@ import { profileAt, solveImpact } from '../core/impact.ts';
 import { type Material, normalize } from '../core/material.ts';
 import { type Vec3, traction } from '../core/material1d.ts';
 import { calculationRegions, regionAt, numericPatchesAt, recoveredAt, regionSlice, frontPositions, REGION_NAMES, type RegionGeometry, type RegionKind, type CalculationMarker } from '../core/calculationRegions.ts';
-import { MATERIAL_1, MATERIAL_2, RESEARCH_DEMO, TOPOLOGY_DEMO, SLOW_COMPOUND_DEMO, FAN_RECOVERY_DEMO } from '../core/presets.ts';
+import { MATERIAL_1, MATERIAL_2, RESEARCH_DEMO, TOPOLOGY_DEMO, SLOW_COMPOUND_DEMO, FAN_RECOVERY_DEMO, CONTINUATION_DEMO } from '../core/presets.ts';
 import { fmt, lineChart } from './charts.ts';
 import { type PlotSeries, type SharedX, createProfilePlot } from './profilePlot.ts';
 
@@ -52,6 +52,7 @@ const MATERIALS: Record<string, { material: Material; F0: Vec3 }> = {
 
 const PULSE_PRESETS: Record<string, Pulse[]> = {
   [RESEARCH_DEMO.pulseName]: RESEARCH_DEMO.pulses,
+  [CONTINUATION_DEMO.pulseName]: CONTINUATION_DEMO.pulses,
   [SLOW_COMPOUND_DEMO.pulseName]: SLOW_COMPOUND_DEMO.pulses,
   [TOPOLOGY_DEMO.pulseName]: TOPOLOGY_DEMO.pulses,
   [FAN_RECOVERY_DEMO.pulseName]: FAN_RECOVERY_DEMO.pulses,
@@ -138,6 +139,7 @@ const st = {
   hybCells: 400,
   interactionMode: 'characteristic' as 'characteristic'|'dynamic'|'fixed',
   fanRecovery:false,
+  fanContinuation:false,
   meshlessFans:false,
   captureShearFan:true,
   hyb: null as HybridResult | null,
@@ -244,7 +246,7 @@ function buildControls() {
   pre.addEventListener('change', () => {
     if (!pre.value) return;
     st.pulses = PULSE_PRESETS[pre.value].map((p) => ({ ...p }));
-    const demo=[RESEARCH_DEMO,TOPOLOGY_DEMO,FAN_RECOVERY_DEMO,SLOW_COMPOUND_DEMO].find(d=>pre.value===d.pulseName);
+    const demo=[RESEARCH_DEMO,TOPOLOGY_DEMO,FAN_RECOVERY_DEMO,SLOW_COMPOUND_DEMO,CONTINUATION_DEMO].find(d=>pre.value===d.pulseName);
     if (demo) {
       applyMaterial(demo.materialName);
       st.tBase=demo.tEnd;
@@ -255,9 +257,10 @@ function buildControls() {
       windowSel.value=st.interactionMode;
       st.captureShearFan=true;captureCb.checked=true;
       st.meshlessFans=false;meshlessCb.checked=false;
-      st.fanRecovery=demo===FAN_RECOVERY_DEMO;recoveryCb.checked=st.fanRecovery;
+      st.fanContinuation=demo===CONTINUATION_DEMO;continuationCb.checked=st.fanContinuation;
+      st.fanRecovery=demo===FAN_RECOVERY_DEMO||st.fanContinuation;recoveryCb.checked=st.fanRecovery;
       st.untilQuiet=false;
-      st.field=demo===FAN_RECOVERY_DEMO?'p':'s';
+      st.field=st.fanRecovery?'p':'s';
       st.playing=false;
       st.showFronts=st.weakFronts=true;
       msel.value=st.method;
@@ -325,8 +328,12 @@ function buildControls() {
   row(fsN,'Область',windowSel,'s-interaction-mode');
   const recoveryLabel=document.createElement('label');recoveryLabel.className='check';
   const recoveryCb=document.createElement('input');recoveryCb.type='checkbox';recoveryCb.id='s-fan-recovery';recoveryCb.checked=st.fanRecovery;
-  recoveryCb.addEventListener('change',()=>{st.fanRecovery=recoveryCb.checked;schedule();});
+  recoveryCb.addEventListener('change',()=>{st.fanRecovery=recoveryCb.checked;updateMethodControls();schedule();});
   recoveryLabel.append(recoveryCb,'восстанавливать простые волны (эксп.)');fsN.appendChild(recoveryLabel);
+  const continuationLabel=document.createElement('label');continuationLabel.className='check';
+  const continuationCb=document.createElement('input');continuationCb.type='checkbox';continuationCb.id='s-fan-continuation';
+  continuationCb.addEventListener('change',()=>{st.fanContinuation=continuationCb.checked;schedule();});
+  continuationLabel.append(continuationCb,'продолжать сохранённый профиль по характеристикам');fsN.appendChild(continuationLabel);
   const meshlessLabel=document.createElement('label');meshlessLabel.className='check';
   const meshlessCb=document.createElement('input');meshlessCb.type='checkbox';meshlessCb.id='s-meshless-fans';
   meshlessCb.addEventListener('change',()=>{st.meshlessFans=meshlessCb.checked;schedule();});
@@ -370,6 +377,7 @@ function buildControls() {
     captureCb.disabled = st.method !== 'semianalytic';
     meshlessCb.disabled=st.method!=='semianalytic'||st.interactionMode!=='characteristic';
     recoveryCb.disabled=st.method!=='semianalytic'||st.interactionMode!=='characteristic';
+    continuationCb.disabled=recoveryCb.disabled||!st.fanRecovery;
     qcb.checked = !char && st.untilQuiet;
     tEndInput.disabled = !char && st.untilQuiet;
     characteristicHint.hidden = !char;
@@ -708,7 +716,7 @@ const HYB_MAX_CELLS = 2400;
 
 function hybridProblem(prob: SeriesProblem) {
   const char = st.method === 'characteristics' || st.method === 'semianalytic';
-  return { semianalytic: st.method === 'semianalytic', interactionMode:st.interactionMode, captureShearFan:st.captureShearFan, fanRecovery:st.fanRecovery, meshlessFans:st.meshlessFans && st.interactionMode==='characteristic', material: prob.material, F0: prob.F0, pulses: prob.pulses, tEnd: prob.tEnd, frames: HYB_FRAMES, cellsPerL: st.hybCells, maxCells: HYB_MAX_CELLS,
+  return { semianalytic: st.method === 'semianalytic', interactionMode:st.interactionMode, captureShearFan:st.captureShearFan, fanRecovery:st.fanRecovery, fanContinuation:st.fanRecovery&&st.fanContinuation, meshlessFans:st.meshlessFans && st.interactionMode==='characteristic', material: prob.material, F0: prob.F0, pulses: prob.pulses, tEnd: prob.tEnd, frames: HYB_FRAMES, cellsPerL: st.hybCells, maxCells: HYB_MAX_CELLS,
     untilQuiet: char ? false : st.untilQuiet, fanStep: st.fanStep,
     smoothMethod: char ? 'characteristics' as const : 'fv' as const,
     length: char ? Math.max(1, 1.25 * prob.tEnd) : 1 };
@@ -1064,6 +1072,10 @@ function renderStatus() {
       if(mc)add('info',`Подвижные границы: сегментов характеристик ${mc.segments}, безопасных неподвижных срезов ${mc.stationary}; невязка x′=λ ${mc.maxResidual.toExponential(2)}, геометрического баланса ${mc.maxGCLResidual.toExponential(2)}.`);
       const tc=hy.topologyChecks;
       if(tc)add('info',`Динамическое разбиение: разделений ${tc.splits}, объединений ${tc.merges}, максимум вычисляемых блоков ${tc.maxComponents}; пропущено постоянных ячеек×шагов ${tc.skippedCellUpdates}, невязка обмена ${tc.maxConservationResidual.toExponential(2)}.`);
+      if(hy.waveLifetimes?.length){
+        const longest=hy.waveLifetimes.reduce((a,b)=>b.end-b.born>a.end-a.born?b:a);
+        add('info',`Сохранённых профилей: ${hy.waveLifetimes.length}. Самое длительное продолжение: Δt = ${fmt(longest.end-longest.born,5)}, ${longest.steps} шагов по одному профилю. Максимальная невязка интегралов при проекции: ${hy.waveLifetimes.reduce((m,w)=>Math.max(m,w.maxConservationResidual),0).toExponential(2)}.`);
+      }
       const rc=hy.recoveryChecks;
       if(rc)add('info',`Восстановление простых волн (эксп.): кандидатов ${rc.candidates}, принято участков×шагов ${rc.accepted}, из них кандидатов на центрированный веер ${rc.centered}; аналитических обновлений ячеек ${rc.recoveredCellUpdates}. Макс. относительная погрешность кривой ${(100*rc.maxFitResidual).toFixed(3)}%, средних ${(100*rc.maxCellResidual).toFixed(3)}%, интеграла ${(100*rc.maxIntegralResidual).toFixed(3)}%; невязка переноса ${rc.maxTransportResidual.toExponential(2)}, энергии ${rc.maxEnergyResidual.toExponential(2)}. Восстановление приближённое, исходные интегралы сохранены.`);
       if(wc?.recovery)add('info',`Восстановлена постоянная аналитическая область при t = ${fmt(wc.recovery.time,6)}; невязка следов ${wc.recovery.traceMismatch.toExponential(2)}, изменение энергии ${wc.recovery.energyChange.toExponential(2)}.`);
@@ -2040,6 +2052,7 @@ function drawCalculationRegions(){
         pick.textContent=[
           `Восстановленная простая волна: ${f===0||f===3?'квазипродольная':'квазипоперечная'}, ${f<2?'←':'→'}`,
           `t = ${fmt(p.t,4)}, x = ${fmt(p.x,4)}`,
+          ...(q.continuation?[`Профиль ${q.continuation.id}, возраст ${fmt(p.t-q.continuation.born,5)}, шаг ${q.continuation.step}`]:[]),
           q.profile.centered?'Центрированность согласуется с численным допуском':'Обобщённая простая волна (без общей вершины)',
           `Погрешность средних ${(100*q.cellResidual).toFixed(3)}%, интеграла ${(100*q.integralResidual).toFixed(3)}%`
         ].join('\n');

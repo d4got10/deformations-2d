@@ -39,7 +39,8 @@ import { traceFace, type AcousticMatrix } from './characteristics.ts';
 import { recoverConstant, type ConstantRecovery } from './analyticRecovery.ts';
 import { characteristicCut, movingFlux } from './movingCut.ts';
 import { constantGaps, type ConstantGap } from './constantGaps.ts';
-import { prepareRecoveredWaves, type PreparedWave, type RecoveredWavePatch } from './simpleWaveRecovery.ts';
+import { WaveContinuation, type Lifetime, type RecoveryStep, type ContinuedStep } from './waveContinuation.ts';
+import { prepareRecoveredWaves, type RecoveredWavePatch } from './simpleWaveRecovery.ts';
 import { scanShockBirth, splitConservedGrid, characteristicSpeeds, type BirthCandidate } from './shockBirth.ts';
 import { interactionWindow, dynamicWindowSchedule, independentComponents, profileIntegrals, exteriorNodes, exteriorTrace, exteriorIntegrals, type InteractionWindow, type WindowSlab, type IndependentComponent } from './interactionWindow.ts';
 import { planAnalytic, analyticNodes, analyticWavesAt, analyticPosition, analyticAverage, analyticBalances, analyticBoundaryIntegrals, type AnalyticDiagnostics, type AnalyticPlan, type AnalyticWave } from './semianalytic.ts';
@@ -79,6 +80,7 @@ export interface HybridProblem {
   disableTopology?:boolean;
   /** Experimental recovery of regular expansive simple-wave interiors. */
   fanRecovery?:boolean;
+  fanContinuation?:boolean;
   /** Opt-in characteristic collocation at the first isolated fan–fan event. */
   meshlessFans?:boolean;
   /** Project a verified subcell slow fan/shock onto the local mesh. False keeps a strict stop. */
@@ -140,6 +142,7 @@ export interface HybridResult {
   interactionWindow?: InteractionWindow;
   dynamicWindows?: WindowSlab[];
   movingChecks?:{segments:number;stationary:number;maxResidual:number;maxGCLResidual:number;minSpeed:number;maxSpeed:number};
+  waveLifetimes?: Lifetime[];
   recoveryChecks?:{candidates:number;accepted:number;recoveredCellUpdates:number;maxFitResidual:number;maxCellResidual:number;
     maxIntegralResidual:number;maxTransportResidual:number;maxEnergyResidual:number;centered:number;families:number[]};
   topologyChecks?:{splits:number;merges:number;skippedCellUpdates:number;maxComponents:number;maxConservationResidual:number;
@@ -388,6 +391,7 @@ function solveIndependent(prob:HybridProblem,L:number,plan:AnalyticPlan,componen
     tEnd:T,xView:L,N:sum(r=>r.N),cellsPerL:max(r=>r.cellsPerL),log,smoothMethod:'characteristics',
     characteristicFaces:sum(r=>r.characteristicFaces??0),fallbackFaces:sum(r=>r.fallbackFaces??0),
     initialAnalyticUntil:t0,analytic:plan.diagnostics,
+    waveLifetimes:rr.some(r=>r.waveLifetimes) ? rr.flatMap(r=>r.waveLifetimes??[]) : undefined,
     dynamicWindows:rr.flatMap(r=>r.dynamicWindows??[]),
     componentWindows:rr.map(r=>({slabs:r.dynamicWindows!,window:r.interactionWindow!})),multiAttempt:{components:rr.length},
     windowChecks:{expansions:wc.reduce((s,c)=>s+c.expansions,0),capturedFronts:wc.reduce((s,c)=>s+c.capturedFronts,0),
@@ -444,6 +448,8 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
   const topologyChecks:NonNullable<HybridResult['topologyChecks']>={splits:0,merges:0,skippedCellUpdates:0,maxComponents:1,maxConservationResidual:0,events:[]};
   let previousComponents=1;
   const recoverFans=moving&&prob.fanRecovery===true;
+  const persistent=recoverFans&&prob.fanContinuation
+    ? new WaveContinuation(component ? 'wave-'+component.slabs[0].window.start : 'wave') : undefined;
   const recoveryChecks:NonNullable<HybridResult['recoveryChecks']>={candidates:0,accepted:0,recoveredCellUpdates:0,
     maxFitResidual:0,maxCellResidual:0,maxIntegralResidual:0,maxTransportResidual:0,maxEnergyResidual:0,centered:0,families:[0,0,0,0]};
   let fallbackFaces = 0;
@@ -1930,15 +1936,25 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
     // been accepted. Failure of a fit uses the ordinary numerical
     // predictor and solver. The incoming cone is guarded;
     // both neighbours use the same time-integrated analytic flux.
-    const recovered:PreparedWave[][]=recoverFans?regions.map((r,i)=>{
+    const longStep=persistent?.advance(mat,regions,t,dt,window!.speedBound,exactFlux,(i,j)=>!!masks[i][j]);
+    if(longStep) recoveryChecks.candidates+=longStep.candidates;
+    const recovered:RecoveryStep[][]=longStep?.waves ?? (recoverFans?regions.map((r,i)=>{
       if(r.passive||dt<=1e-15)return [];
       const q=prepareRecoveredWaves(mat,r.xs,r.U,dt,window!.speedBound,exactFlux,j=>!!masks[i][j]);
       recoveryChecks.candidates+=q.candidates;
       return q.waves;
-    }):[];
+    }):[]);
+    const projected=recovered.map((list,i)=>{
+      const cells: (ContinuedStep|undefined)[]=Array(regions[i].n);
+      for(const wave of list) if('means' in wave) cells.fill(wave,wave.first,wave.last+1);
+      return cells;
+    });
     const recoverFluxes=recovered.map((list,i)=>{
       const faces:(V4|undefined)[]=Array(regions[i].n+1).fill(undefined);
-      for(const q of list)for(let j=q.first;j<=q.last+1;j++)faces[j]=q.fluxes[j-q.first];
+      for(const q of list) {
+        if('means' in q) { faces[q.first]=q.leftFlux; faces[q.last+1]=q.rightFlux; }
+        else for(let j=q.first;j<=q.last+1;j++) faces[j]=q.fluxes[j-q.first];
+      }
       return faces;
     });
     if(recoverFans){
@@ -1951,9 +1967,13 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
     }
     const flatRecovered=recovered.flat();
     const recoveredCount=flatRecovered.reduce((s,r)=>s+r.last-r.first+1,0);
-    const recoveredHistory:RecoveredWavePatch[]=flatRecovered.map(({first,last,fluxes,...r})=>r);
-    for(const q of flatRecovered){
-      recoveryChecks.accepted++;recoveryChecks.recoveredCellUpdates+=q.last-q.first+1;
+    const recoveredHistory:RecoveredWavePatch[]=flatRecovered.map(w=>{
+      if('patch' in w) return w.patch;
+      const {first,last,fluxes,...patch}=w;
+      return patch;
+    });
+    for(const [i,q] of recoveredHistory.entries()){
+      recoveryChecks.accepted++;recoveryChecks.recoveredCellUpdates+=flatRecovered[i].last-flatRecovered[i].first+1;
       recoveryChecks.families[q.profile.family]++;
       if(q.profile.centered)recoveryChecks.centered++;
       recoveryChecks.maxFitResidual=Math.max(recoveryChecks.maxFitResidual,q.fitResidual);
@@ -2024,6 +2044,7 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
       for (let j = 0; j < Math.min(na, n - 1); j++) {
         // Both sides of an inactive block see the identical analytic
         // flux; active neighbours participate in the same balance.
+        if(projected[i]?.[j] && projected[i][j]===projected[i][j+1]) continue;
         const gap=masks[i][j]??masks[i][j+1];
         if(gap){flux.set(exactFlux(gap.state),4*(j+1));continue;}
         const recoveredFlux=recoverFluxes[i]?.[j+1];
@@ -2106,6 +2127,12 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
           topologyChecks.skippedCellUpdates++;
           topologyChecks.maxConservationResidual=Math.max(topologyChecks.maxConservationResidual,
             dt*Math.hypot(...[0,1,2,3].map(k=>flux[4*(j+1)+k]-flux[4*j+k])));
+          continue;
+        }
+        const patch=projected[i]?.[j];
+        if(patch) {
+          const offset=4*(j-patch.first);
+          r.U.set(patch.means.subarray(offset,offset+4),4*j);
           continue;
         }
         const lo = r.xs[j + 1] - r.xs[j];
@@ -2254,6 +2281,9 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
     const b=analyticBalances(analytic,mat,t,L,semiProfileAt(analytic,t));
     kin=b.kinematicError-ub; kin3=b.shearKinematicError-ub3; en=b.energyGain;
   }
+  if(persistent) for(const track of persistent.active) {
+    track.life.reason=failure?'solver-stop':Math.abs(track.life.end-tEnd)<1e-12?'horizon':'window-end';
+  }
   void merges;
   return {
     frames,
@@ -2281,6 +2311,7 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
     analytic: analytic?.diagnostics,
     meshless: patch?.checks,
     interactionWindow: window,
+    waveLifetimes:persistent?.lives,
     recoveryChecks:recoverFans?recoveryChecks:undefined,
     topologyChecks:topology?topologyChecks:undefined,
     movingChecks:moving?{...movingChecks,minSpeed:Number.isFinite(movingChecks.minSpeed)?movingChecks.minSpeed:0}:undefined,

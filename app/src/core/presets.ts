@@ -110,3 +110,10 @@ export const SLOW_COMPOUND_DEMO = {
   tEnd: 2,
   viewDepth: 2.5,
 };
+
+export const CONTINUATION_DEMO = {
+  ...FAN_RECOVERY_DEMO,
+  pulseName: 'Продолжение восстановленной простой волны',
+  tEnd: 0.28,
+  viewDepth: 0.32,
+};

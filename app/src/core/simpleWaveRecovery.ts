@@ -19,6 +19,7 @@ export interface SimpleNode {x:number;lambda:number;w:WaveState}
 export interface SimpleProfile {family:Family;nodes:SimpleNode[];speedSpan:number;centered?:{x:number;age:number;relativeResidual:number}}
 export interface RecoveredWavePatch {
   start:number;end:number;profile:SimpleProfile;
+  continuation?: { id:string; born:number; step:number; traceResidual:number; conservationResidual:number };
   fitResidual:number;cellResidual:number;integralResidual:number;transportResidual:number;energyResidual:number;
 }
 export interface PreparedWave extends RecoveredWavePatch {
@@ -101,7 +102,7 @@ export function simpleIntegral(p:SimpleProfile,dt:number,a:number,b:number):Wave
   add(b,B);
   return q;
 }
-function energyIntegral(m:Material,p:SimpleProfile,dt:number,a:number,b:number):number|null{
+export function energyIntegral(m:Material,p:SimpleProfile,dt:number,a:number,b:number):number|null{
   const A=simpleWaveAt(p,dt,a),B=simpleWaveAt(p,dt,b);if(!A||!B)return null;
   const energy=(w:WaveState)=>energy1d(m,[w[0],0,w[1]])+(w[2]**2+w[3]**2)/2;
   let x=a,w=A,total=0;
@@ -112,21 +113,21 @@ function energyIntegral(m:Material,p:SimpleProfile,dt:number,a:number,b:number):
   for(let i=interval(p,dt,a)+1;i<p.nodes.length;i++){const n=p.nodes[i],z=n.x+dt*n.lambda;if(z>=b)break;if(z>a)add(z,n.w);}
   add(b,B);return total;
 }
-function timeFlux(p:SimpleProfile,dt:number,x:number,flux:(w:WaveState)=>WaveState):WaveState|null{
+export function timeFlux(p:SimpleProfile,dt:number,x:number,flux:(w:WaveState)=>WaveState,age=0):WaveState|null{
   const q=zero();
   // Split the quadrature at every crossing of an interpolated curve node.
   const cuts=[0,dt];
-  const i0=interval(p,0,x),i1=interval(p,dt,x);
+  const i0=interval(p,age,x),i1=interval(p,age+dt,x);
   for(let j=Math.max(0,Math.min(i0,i1)-1);j<=Math.min(p.nodes.length-1,Math.max(i0,i1)+1);j++){
     const n=p.nodes[j];
     if(Math.abs(n.lambda)<1e-14)continue;
-    const t=(x-n.x)/n.lambda;if(t>0&&t<dt)cuts.push(t);
+    const t=(x-n.x)/n.lambda-age;if(t>0&&t<dt)cuts.push(t);
   }
   cuts.sort((a,b)=>a-b);
   for(let i=1;i<cuts.length;i++){
     const l=cuts[i-1],r=cuts[i];
     for(const [u,weight] of gauss){
-      const w=simpleWaveAt(p,l+u*(r-l),x);if(!w)return null;
+      const w=simpleWaveAt(p,age+l+u*(r-l),x);if(!w)return null;
       const f=flux(w);for(let k=0;k<4;k++)q[k]+=weight*(r-l)*f[k]/dt;
     }
   }

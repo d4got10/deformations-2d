@@ -251,6 +251,12 @@ try {
     await page.locator('#s-regions-panel').screenshot({path:`${outDir}/simple-recovery-${scheme}.png`});
     await page.uncheck('#s-fan-recovery');
     await page.waitForFunction(()=>!window.__series.hyb?.recoveryChecks&&window.__series.computing===0,null,{timeout:60000});
+    await page.selectOption('#s-pulse-preset','Продолжение восстановленной простой волны');
+    await page.waitForFunction(()=>window.__series?.hyb?.waveLifetimes?.some(w=>w.steps>4)&&window.__series.computing===0,null,{timeout:90000});
+    if(!(await page.locator('#s-fan-continuation').isChecked()))fail('шаблон не включил продолжение профиля');
+    await page.locator('#s-regions-panel').screenshot({path:`${outDir}/wave-continuation-${scheme}.png`});
+    await page.uncheck('#s-fan-continuation');
+    await page.waitForFunction(()=>window.__series?.hyb?.recoveryChecks?.accepted>0&&!window.__series.hyb.waveLifetimes&&window.__series.computing===0,null,{timeout:90000});
     // Мобильная ширина: нет горизонтальной прокрутки страницы.
     await page.setViewportSize({ width: 390, height: 900 });
     await page.waitForTimeout(200);
