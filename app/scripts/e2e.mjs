@@ -4,7 +4,7 @@
  * и делает скриншоты. Запуск: npm run build && npm run e2e [папка_для_скриншотов]
  */
 import { spawn } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
@@ -27,6 +27,32 @@ const fail = (msg) => {
 };
 const browser = await chromium.launch({executablePath: process.env.CHROMIUM_PATH||undefined});
 try {
+  const oblique = await browser.newPage({viewport:{width:390,height:844}});
+  oblique.on('pageerror', e=>fail('oblique: '+e.message));
+  await oblique.goto('http://localhost:'+port+'/');
+  await oblique.getByRole('link',{name:'Косое нагружение: две модели'}).click();
+  await oblique.locator('#factor:enabled').waitFor();
+  if(await oblique.locator('#factor option').count()!==36 || await oblique.locator('#rows tr').count()!==11)
+    fail('oblique: неполный опыт');
+  await oblique.selectOption('#factor','-0.125');
+  if(!(await oblique.locator('#mo-note').innerText()).includes('медленная (скачок)'))fail('oblique: неверный режим');
+  const [file]=await Promise.all([oblique.waitForEvent('download'),oblique.click('#save')]);
+  const saved=readFileSync(await file.path(),'utf8');
+  await oblique.selectOption('#factor','1');
+  await oblique.locator('#load').setInputFiles({name:'point.json',mimeType:'application/json',buffer:Buffer.from(saved)});
+  await oblique.locator('#status').filter({hasText:'Пересчёт совпал'}).waitFor({timeout:90000});
+  if(await oblique.locator('#factor').inputValue()!=='-0.125')fail('oblique: повтор другого входа');
+  const edited=JSON.parse(saved);edited.velocity[0]=0;
+  await oblique.locator('#load').setInputFiles({name:'bad.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(edited))});
+  await oblique.locator('#status').filter({hasText:'Файл не принят'}).waitFor();
+  await oblique.selectOption('#factor','1');
+  await oblique.click('#rerun');
+  await oblique.locator('#status').filter({hasText:'Пересчёт совпал'}).waitFor({timeout:90000});
+  if(await oblique.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1))fail('oblique: ширина телефона');
+  await oblique.screenshot({path:outDir+'/oblique-mobile.png',fullPage:true});
+  await oblique.setViewportSize({width:1100,height:850});
+  await oblique.screenshot({path:outDir+'/oblique-desktop.png',fullPage:true});
+  await oblique.close();
   const study = await browser.newPage({viewport:{width:390,height:844}});
   study.on('pageerror', e => fail('verification: '+e.message));
   await study.goto('http://localhost:'+port+'/');
