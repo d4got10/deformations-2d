@@ -95,7 +95,7 @@ for(const [materialName,material] of [['1',normalize(MATERIAL_1)],['2',mat]] as 
 // Более длинный сложный случай — даже если не решён, сохраняем всю диагностику.
 const long={...fanFan,tEnd:.5,cellsPerL:100,pulses:[{start:0,duration:.08,d:.002,h:.002},{start:.25,duration:.08,d:.002}]};
 const difficult=timed(()=>solveHybrid({...long,interactionMode:'fixed'}));
-writeFileSync(join(dir,'difficult-case.json'),serializeCase(caseReport({method:'semianalytic',problem:long,materialInput:MATERIAL_2},difficult.result,difficult.ms)));
+writeFileSync(join(dir,'difficult-case-rerun.json'),serializeCase(caseReport({method:'semianalytic',problem:long,materialInput:MATERIAL_2},difficult.result,difficult.ms)));
 const results={schema:'deformations/semianalytic-study-1',reference:'uniaxial retarded-boundary exact compression; 800 cells/L numerical reference for smooth interactions',
   comparisonProblem:base,compare,convergence,sweep,difficult:compact(difficult.result,difficult.ms)};
 writeFileSync(join(dir,'study.json'),JSON.stringify(results,null,2)+'\n');
@@ -111,6 +111,6 @@ for(const c of convergence){
   for(const q of c.rows)out.push(`| ${q.density} | ${q.cells} | ${q.steps} | ${exp(q.relativeL1ToFinest)} | ${exp(q.energyResidual)} | ${q.failure??'нет'} |`);
   out.push('',`Полный отрезок при 400 ячеек/L: ${c.global400.cells} ячеек, ${c.global400.steps} шагов. Эталон 800 — численный, не точный.`);
 }
-out.push('','## Поиск сложных структур','',`Классифицировано ${sweep.length} постановок. Полная выборка и параметры в study.json. Случай с длинным горизонтом: ${difficult.result.failure?.reason??'достигнут горизонт'}, файл difficult-case.json. Ни один незавершённый случай не считается точным решением.`);
+out.push('','## Поиск сложных структур','',`Классифицировано ${sweep.length} постановок. Полная выборка и параметры в study.json. Случай с длинным горизонтом: ${difficult.result.failure?.reason??'достигнут горизонт'}, файл difficult-case-rerun.json. Ни один незавершённый случай не считается точным решением.`);
 writeFileSync(join(dir,'README.md'),out.join('\n')+'\n');
 console.log(out.join('\n'));

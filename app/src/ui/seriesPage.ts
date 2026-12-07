@@ -1110,8 +1110,18 @@ function renderStatus() {
         add('info',`Для пары с минимальным временем сближения прогноз по локальным скоростям даёт t = ${fmt(time,6)}, x₁/L = ${fmt(q.x,6)}. Оценка сделана при t = ${fmt(q.observedAt,6)}.`+
           (time>hy.tEnd?' Пересечение лежит за пределами рассчитанного времени.':''));
       }
-      for(const e of hy.log.filter(e=>e.conversion==='shock-to-fan'))
-        add('info',`При t = ${fmt(e.t,6)}, x₁/L = ${fmt(e.x,6)} подтверждён переход скачка в непрерывные волны при уточнении волновых кривых.`);
+      const conversions = hy.log.filter(e => e.conversion === 'shock-to-fan');
+      for (const e of conversions) {
+        const q = e.fanConvergence;
+        add('info', `При t = ${fmt(e.t,6)}, x₁/L = ${fmt(e.x,6)} скачок перешёл в непрерывные волны. ` +
+          (q ? `Вееров ${q.edges.length}. На двух последних разрешениях скорости краёв различаются не более чем на ${q.maxEdgeDifference.toExponential(2)} c₁.` : ''));
+      }
+      if (conversions.length || hy.failure?.kind === 'front') {
+        const graph = document.createElement('a');
+        graph.href = './studies/difficult-case.svg';
+        graph.textContent = 'Два импульса в материале 2 — графики контрольного расчёта';
+        box.appendChild(graph);
+      }
       const captures = hy.log.filter(e => e.shearCapture);
       for (const e of captures) {
         const q = e.shearCapture!;

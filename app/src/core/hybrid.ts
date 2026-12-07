@@ -203,6 +203,10 @@ export interface HybridEvent {
   /** Шаг повторного расчёта перед переходом конечного скачка в гладкое решение. */
   verificationFanStep?: number;
   conversion?: 'shock-to-fan';
+  fanConvergence?: {
+    refinements: number; maxEdgeDifference: number; maxStateDifference: number;
+    edges: { family: Fam; lo: number; hi: number }[]; transferResidual?: number;
+  };
   shearCapture?: { head: number; speed: number; dissipation: number; rhResidual: number;
     refinementSpeedError: number; projectedWidth: number; cellWidth: number; transferResidual: number };
 }
@@ -1203,30 +1207,40 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
     if (!rp) return false;
     let b = buildFronts(old.x,left,riemannSequence(rp,right));
     let verificationFanStep: number | undefined;
-    let conversion: HybridEvent['conversion'];
+    let fanConvergence: HybridEvent['fanConvergence'];
     if (!b.nf.length && strengthF(old) >= trackTol) {
       // Переход в гладкую волну меняет топологию расчётной области.
       // Не принимать его на одном грубом приближении интегральной кривой:
       // повторно решаем задачу с не менее чем 64 шагами по амплитуде.
       // Если уточнение не сошлось, сохраняем исходный фронт и останавливаемся.
-      const coarse=rp;
-      verificationFanStep = Math.min(fanStep/2, strengthF(old)/64);
-      rp = riemannProblem(c,left,right,verificationFanStep);
-      if (!rp) return false;
-      b = buildFronts(old.x,left,riemannSequence(rp,right));
-      if (!b.nf.length) {
-        const waves=certifiedRiemannWaves(mat,fromState(left),fromState(right),t,old.x,rp);
-        const original=certifiedRiemannWaves(mat,fromState(left),fromState(right),t,old.x,coarse);
-        if (!waves?.length || !original || original.length!==waves.length) return false;
-        const stable=waves.every((w,k)=>{
-          const a=original[k];
-          return w.kind==='fan' && a.kind==='fan' && w.fam===a.fam &&
-            Math.max(Math.abs(w.lo-a.lo),Math.abs(w.hi-a.hi))<=2e-6 &&
-            Math.hypot(...w.right.map((v,j)=>v-a.right[j]))<=1e-4*strengthF(old);
-        });
-        if(!stable)return false;
-        conversion='shock-to-fan';
+      const amplitude = strengthF(old);
+      let reference = certifiedRiemannWaves(mat, fromState(left), fromState(right), t, old.x, rp);
+      verificationFanStep = Math.min(fanStep / 2, amplitude / 64);
+      // При сильной кривизне около F = 0 номинальный шаг может давать
+      // неточный край веера. Сравниваем соседние уровни уточнения.
+      for (let level = 1; level <= 4; level++, verificationFanStep /= 2) {
+        rp = riemannProblem(c, left, right, verificationFanStep);
+        if (!rp) return false;
+        b = buildFronts(old.x, left, riemannSequence(rp, right));
+        if (b.nf.length) break;
+        const waves = certifiedRiemannWaves(mat, fromState(left), fromState(right), t, old.x, rp);
+        if (!waves?.length || waves.some(w => w.kind !== 'fan')) return false;
+        const previous = reference;
+        if (previous?.length === waves.length && waves.every((w, k) =>
+          previous[k].kind === 'fan' && w.fam === previous[k].fam && Math.sign(w.lo) === Math.sign(previous[k].lo))) {
+          const maxEdgeDifference = Math.max(...waves.flatMap((w, k) =>
+            [Math.abs(w.lo - previous[k].lo), Math.abs(w.hi - previous[k].hi)]));
+          const maxStateDifference = Math.max(...waves.map((w, k) =>
+            Math.hypot(...w.right.map((v, j) => v - previous[k].right[j]))));
+          if (maxEdgeDifference <= 2e-6 && maxStateDifference <= 1e-4 * amplitude) {
+            fanConvergence = { refinements: level, maxEdgeDifference, maxStateDifference,
+              edges: waves.map(w => ({ family: w.fam, lo: w.lo, hi: w.hi })) };
+            break;
+          }
+        }
+        reference = waves;
       }
+      if (!b.nf.length && !fanConvergence) return false;
     }
     const k = b.nf.length;
     // Повтор той же схемы фронта не является изменением структуры.
@@ -1237,9 +1251,18 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
       const {D,tolerance}=dissipation(f.wm,f.wp,f.G);
       if (!(residual<=1e-11 && D>=-tolerance)) return false;
     }
-    log.push({t,x:old.x,type:'restructure',left,right,incoming:[inc(old)],waves:b.waves,reason,verificationFanStep,conversion});
+    log.push({t,x:old.x,type:'restructure',left,right,incoming:[inc(old)],waves:b.waves,reason,verificationFanStep,
+      conversion: fanConvergence && 'shock-to-fan', fanConvergence });
     events++;
-    if(!k) { mergeAt(i); return true; }
+    if (!k) {
+      const before = fanConvergence && regionTotals([regions[i], regions[i+1]]);
+      mergeAt(i);
+      if (fanConvergence && before) {
+        const after = regionTotals([regions[i]]);
+        fanConvergence.transferResidual = Math.hypot(...after.map((v, j) => v - before[j]));
+      }
+      return true;
+    }
     closeSeg(old);
     fronts.splice(i,1,...b.nf);
     regions.splice(i+1,0,...b.gaps.slice(1,k).map(([wl,wr])=>passive(wl,wr)));
@@ -2091,7 +2114,11 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
         // При срыве на другую ветвь шаг по CFL может оставаться слишком
         // большим для слабого фронта даже после шести делений. Уточняем
         // входящие характеристики, не ослабляя проверок на самом скачке.
-        const maxRefinements = fitFailure.lostBranch ? 18 : 6;
+        const front = fronts[failed];
+        const shift = failedInput ? Math.max(
+          Math.hypot(...fromState(failedInput.left).map((v, k) => v - front.wm[k])),
+          Math.hypot(...fromState(failedInput.right).map((v, k) => v - front.wp[k]))) : 0;
+        const maxRefinements = fitFailure.lostBranch || shift > strengthF(front) ? 18 : 6;
         if (characteristic && !fitFailure.extinct && refinements < maxRefinements && dt > 1e-12) {
           // Сначала пробуем меньший шаг, не изменяя исходное состояние.
           restoreFronts();
