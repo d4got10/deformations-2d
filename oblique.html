@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Косое нагружение · Две модели полупространства</title>
+<style>
+  .atlas {display:block; max-width:1000px; margin:auto; padding:24px clamp(14px,4vw,42px) 50px; line-height:1.5}
+  .atlas a {color:var(--accent)} .atlas h1 {font-size:clamp(27px,5vw,42px);line-height:1.1;margin:24px 0 10px}
+  .atlas p {max-width:78ch} .atlas h2 {font-size:1.18rem;margin:24px 0 6px}
+  .atlas .plots {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px}
+  .atlas figure {margin:0;border:1px solid var(--border);background:var(--panel);border-radius:8px;padding:12px}
+  .atlas figcaption {font-weight:600}.atlas svg {width:100%;height:auto;display:block;color:var(--text)}
+  .atlas .actions {display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px;margin:14px 0}
+  .atlas button,.atlas select,.atlas input {font:inherit;max-width:100%}.atlas button,.atlas select {padding:5px 9px}
+  .atlas .scroll {overflow:auto}.atlas table {width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+  .atlas th,.atlas td {text-align:left;padding:6px 9px;border-bottom:1px solid var(--border)}
+  .atlas #status {min-height:1.5em}.atlas .legend {color:var(--muted);font-size:.94em}
+</style>  <script type="module" crossorigin src="./assets/oblique-BvUlZgrQ.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/style-CEvui6kT.js">
+  <link rel="stylesheet" crossorigin href="./assets/style-D6eiI-st.css">
+</head>
+<body><main class="atlas">
+<nav><a href="./">Расчёт серии</a> · <a href="./verification.html">Проверка пяти методов</a></nav>
+<h1>Косое нагружение полупространства</h1>
+<p>Когда медленная волна становится веером? По опыту Дудко (§2.4.2, рис. 18) нормальная скорость фиксирована. Множитель <i>k</i> изменяет обе касательные компоненты. При <i>k</i> = 1 воспроизводится расчёт для напечатанных модулей материала 2.</p>
+<h2>Карта медленной волны</h2>
+<svg id="map" viewBox="0 0 640 82" role="img" aria-label="Области медленного скачка и веера по амплитуде воздействия"></svg>
+<p id="bounds"></p>
+<div class="actions"><label>Множитель <i>k</i> <select id="factor" disabled></select></label><span id="motion"></span></div>
+<div class="plots">
+<figure><figcaption>Мясников–Олейников</figcaption><svg id="mo" viewBox="0 0 320 192" role="img" aria-label="Диаграмма времени и глубины для модели Мясникова–Олейникова"></svg><div id="mo-note"></div></figure>
+<figure><figcaption>Curnier–He–Zysset</figcaption><svg id="cle" viewBox="0 0 320 192" role="img" aria-label="Диаграмма времени и глубины для второй модели"></svg><div id="cle-note"></div></figure>
+</div>
+<p class="legend">Сплошная линия — скачок или контакт; штриховая — волна поворота. Заливка показывает непрерывный веер. Время и глубина на обеих диаграммах имеют одинаковые масштабы.</p>
+<h2>Проверка выбранной точки</h2>
+<div class="scroll"><table><thead><tr><th>Метод</th><th>Разрешение</th><th>Ошибка профиля p</th><th>Быстрая волна, ξ</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p class="legend">Ошибка — интеграл абсолютной разности средних продольной деформации по ячейкам в момент t = 0,4. Для первой модели ориентиром служит полуаналитический профиль, для второй — точный профиль на ветви сжатия. Скорость указана для методов с явным фронтом.</p>
+<div class="actions"><button type="button" id="rerun" disabled>Пересчитать точку</button><button type="button" id="save" disabled>Сохранить точку в JSON</button><label>Открыть точку из JSON <input type="file" id="load" accept=".json,application/json" disabled></label></div>
+<p id="status" role="status">Загрузка карты…</p>
+<nav><a href="./studies/oblique-response.svg">График продольного отклика и скоростей</a> · <a href="./studies/oblique-map.csv" download>Таблица CSV</a> · <a href="./studies/oblique-map.json" download>Все расчёты JSON</a> · <a href="https://github.com/d4got10/deformations-2d/blob/feature/semianalytic/docs/semianalytic-stages/18-oblique.md">Постановка, критерии и ограничения</a></nav>
+</main></body></html>
