@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Проверка пяти методов расчёта</title>
+    <style>
+      .study { display:block; max-width:960px; margin:auto; padding:24px 18px 48px }
+      .study h1 { margin:18px 0 8px; font-size:clamp(24px,4vw,34px) }
+      .study h2 { font-size:19px }
+      .study label { display:grid; gap:4px; color:var(--muted) }
+      .study select { max-width:100%; padding:6px 8px; font:inherit }
+      .study .settings, .study nav { display:flex; flex-wrap:wrap; gap:12px 22px; margin:16px 0 }
+      .study a { color:var(--accent) }
+      .study .scroll { overflow-x:auto }
+      .study table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums }
+      .study td, .study th { padding:8px; border-bottom:1px solid var(--border); text-align:left }
+      .study thead { color:var(--muted) }
+      .study img { width:100%; max-width:680px; height:auto; display:block; background:white }
+      .study p { max-width:78ch }
+    </style>
+    <script type="module" crossorigin src="./assets/verification-BqjVDTlY.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/style-CEvui6kT.js">
+    <link rel="stylesheet" crossorigin href="./assets/style-D6eiI-st.css">
+  </head>
+  <body>
+    <main class="study">
+      <a href="./">Вернуться к расчёту</a>
+      <h1>Проверка пяти методов</h1>
+      <p>Три задачи, одинаковые граничные воздействия и общие интервалы измерения шириной 0,01 L.</p>
+      <div class="settings">
+        <label>Задача
+          <select id="experiment">
+            <option value="two-pulses">Два импульса в материале 2</option>
+            <option value="uniaxial-2022-Ia">Одноосный опыт I(a), 2022</option>
+            <option value="hooke">Закон Гука, косой импульс</option>
+          </select>
+        </label>
+        <label>Сеточное разрешение и CFL
+          <select id="resolution">
+            <option value="100,0.4">100 ячеек/L · CFL 0,4</option>
+            <option value="200,0.4">200 ячеек/L · CFL 0,4</option>
+            <option value="400,0.4">400 ячеек/L · CFL 0,4</option>
+            <option value="100,0.2">100 ячеек/L · CFL 0,2</option>
+            <option value="100,0.1">100 ячеек/L · CFL 0,1</option>
+          </select>
+        </label>
+      </div>
+      <p id="reference"></p>
+      <div class="scroll" tabindex="0" aria-label="Результаты расчётов">
+        <table>
+          <thead><tr><th>Метод</th><th>Достигнутое t</th><th>Ошибка p</th><th>x₁/L на уровне ½</th><th>Выделено скачков</th><th>Остаток энергии</th><th>Ход расчёта</th></tr></thead>
+          <tbody id="method-rows"></tbody>
+        </table>
+      </div>
+      <p id="step-info"></p>
+      <p>Ошибка p — сумма абсолютных расхождений средних, взвешенных по ширине интервалов. Координата x₁/L отмечает внешнее пересечение половины наибольшей по модулю продольной скорости эталона. Для остановленных расчётов показаны балансы на момент остановки. Метод конечных объёмов хранит средние в ячейках, поэтому число выделенных скачков для него не определено.</p>
+      <p id="load-state" role="status"></p>
+      <nav aria-label="Материалы проверки">
+        <a href="./studies/method-comparison.csv" download>Все 69 расчётов (CSV)</a>
+        <a id="paper">Модель и доказательства (PDF)</a>
+        <a href="https://github.com/d4got10/deformations-2d/blob/feature/semianalytic/docs/semianalytic-stages/17-verification.md">Отчёт и исходные данные</a>
+      </nav>
+      <h2>Сходимость профилей</h2>
+      <a href="./studies/method-comparison.svg"><img src="./studies/method-comparison.svg" alt="Ошибки профилей продольной деформации при уточнении сетки от 100 до 400 ячеек на единицу длины"></a>
+    </main>
+  </body>
+</html>
