@@ -27,6 +27,29 @@ const fail = (msg) => {
 };
 const browser = await chromium.launch({executablePath: process.env.CHROMIUM_PATH||undefined});
 try {
+  const study = await browser.newPage({viewport:{width:390,height:844}});
+  study.on('pageerror', e => fail('verification: '+e.message));
+  await study.goto('http://localhost:'+port+'/');
+  await study.getByRole('link',{name:'Проверка пяти методов'}).click();
+  await study.locator('#method-rows tr').first().waitFor();
+  for(const test of ['hooke','uniaxial-2022-Ia','two-pulses']){
+    await study.selectOption('#experiment',test);
+    for(const value of ['100,0.4','200,0.4','400,0.4','100,0.2','100,0.1']){
+      await study.selectOption('#resolution',value);
+      if(await study.locator('#method-rows tr').count()!==5)fail('verification: missing method in '+test+' '+value);
+    }
+  }
+  await study.selectOption('#resolution','400,0.4');
+  const stopped=study.locator('#method-rows tr').filter({hasText:'Полуаналитический'});
+  if(!(await stopped.innerText()).includes('Остановка') || await stopped.locator('td').nth(2).innerText()!=='—')
+    fail('verification: incomplete calculation compared at target time');
+  const pdf=await study.request.get(await study.locator('#paper').getAttribute('href'));
+  if(!pdf.ok() || (await pdf.body()).subarray(0,5).toString()!=='%PDF-')fail('verification: missing manuscript');
+  if(await study.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1))fail('verification: mobile overflow');
+  await study.screenshot({path:outDir+'/method-verification-mobile.png',fullPage:true});
+  await study.setViewportSize({width:1000,height:900});
+  await study.screenshot({path:outDir+'/method-verification.png',fullPage:true});
+  await study.close();
   for (const scheme of ['light', 'dark']) {
     const page = await browser.newPage({ viewport: { width: 1280, height: 1500 }, colorScheme: scheme });
     page.on('console', (m) => m.type() === 'error' && fail(`console: ${m.text()}`));

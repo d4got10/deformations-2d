@@ -438,6 +438,23 @@ theorem lin_boundary_solution (Δv₁ Δv₂ : ℝ) (hn : x ^ 2 + y ^ 2 = 1) (hf
 
 end Linearized
 
+/-! ## A.9. Сопряжение движущихся областей (покомпонентно) -/
+
+/-- На границе со скоростью G условие RH даёт один поток ALE с обеих сторон. -/
+theorem ale_trace_flux (fl fr ul ur G : ℝ) (rh : fr - fl = G * (ur - ul)) :
+    fr - G * ur = fl - G * ul := by
+  linear_combination rh
+
+/-- Сумма интегральных обновлений двух соседних областей при общем потоке. -/
+theorem ale_shared_flux (ql qr inflow shared outflow : ℝ) :
+    (ql + inflow - shared) + (qr + shared - outflow) = ql + qr + inflow - outflow := by
+  ring
+
+/-- Постоянное состояние сохраняется при согласованном изменении ширины ячейки. -/
+theorem ale_uniform_cell (u f h dt vl vr : ℝ) :
+    h*u + dt*((f-vl*u)-(f-vr*u)) = (h+dt*(vr-vl))*u := by
+  ring
+
 end Dudko
 
 end

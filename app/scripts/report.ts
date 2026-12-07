@@ -2,6 +2,8 @@
  * Генерирует docs/VERIFICATION_RESULTS.md: сверка расчёта с числами и графиками диссертации.
  * Запуск: npm run report
  */
+import {readFileSync} from 'node:fs';
+import {gunzipSync} from 'node:zlib';
 import { DISSERTATION_CH2, IMPACT_PRESETS, MATERIAL_1, MATERIAL_2 } from '../src/core/presets.ts';
 import { conservationCheck, solveImpact } from '../src/core/impact.ts';
 import { normalize } from '../src/core/material.ts';
@@ -53,4 +55,26 @@ for (const d of [0.001, 0.002, 0.004, 0.006, 0.008, 0.01]) {
 }
 p();
 p(`Диссертация (диапазоны осей): материал 1 — M1 ∈ [${DISSERTATION_CH2.fig12.M1}] с максимумом внутри интервала, M2 ∈ [${DISSERTATION_CH2.fig12.M2}] убывает; материал 2 — M1 ∈ [${DISSERTATION_CH2.fig14.M1}], M2 ∈ [${DISSERTATION_CH2.fig14.M2}], обе растут.`);
+type StudyRow = {method:string; cells:number|null; cfl:number|null; fanStep:number|null;
+  complete:boolean; end:number; l1:number[]|null; fronts:number[]|null; relativeEnergyResidual:number|null};
+p();
+p('## Сопоставление пяти методов на общей измерительной сетке');
+p();
+p('Таблица собрана из сохранённых прогонов этапа 17. При 400 ячейках/L использован CFL = 0,4. Для событийного метода шаг веера равен 0,0000625. Остаток энергии отнесён к работе границы на достигнутом интервале.');
+p();
+p('| Задача | Метод | Достигнуто t | Ошибка p при T | Выделено скачков | Остаток энергии |');
+p('| --- | --- | ---: | ---: | ---: | ---: |');
+const labels:Record<string,string> = {fv:'Конечные объёмы', fronts:'Волновые фронты', hybrid:'Гибридный',
+  characteristics:'Характеристический',semianalytic:'Полуаналитический'};
+for (const [id,label] of [['hooke','Гук'],['uniaxial-2022-Ia','I(a), 2022'],['two-pulses','Два импульса']]) {
+  const url=new URL('../../docs/semianalytic-stages/results/method-study-'+id+'.json.gz',import.meta.url);
+  const study:{rows:StudyRow[]}=JSON.parse(gunzipSync(readFileSync(url)).toString());
+  for(const row of study.rows.filter(r=>r.method==='fronts' ? r.fanStep===.0000625 : r.cells===400 && r.cfl===.4)){
+    const E=row.relativeEnergyResidual===null?'—':(100*row.relativeEnergyResidual).toFixed(2)+' %';
+    p('| '+[label,labels[row.method],row.end.toFixed(6),row.l1?.[0].toExponential(2)??'остановка',
+      row.fronts?.length??'—',E].join(' | ')+' |');
+  }
+}
+p();
+p('[Методика, предупреждения и границы вывода](semianalytic-stages/17-verification.md) · [CSV всех 69 прогонов](../app/public/studies/method-comparison.csv)');
 console.log(out.join('\n'));
