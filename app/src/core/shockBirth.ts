@@ -6,6 +6,7 @@
  */
 import type { Material } from './material.ts';
 import { traction, energy1d } from './material1d.ts';
+import { planeSpectrum } from './specialStates.ts';
 import type { WaveState } from './semianalytic.ts';
 
 export interface BirthCandidate {
@@ -14,7 +15,9 @@ export interface BirthCandidate {
   strength:number; relativeRH:number; dissipation:number;
   compression:number; predictedCrossing:number; sharpness:number;
 }
+export interface CrossingEstimate { delay:number; x:number; family:number; face:number }
 export interface BirthScan {
+  crossing?:CrossingEstimate;
   candidate?: BirthCandidate;
   minCrossing?:number;
   compressionPairs:number;
@@ -40,7 +43,7 @@ export function characteristicSpeeds(m:Material,w:WaveState):number[]|null{
 }
 export function scanShockBirth(m:Material,xs:Float64Array,U:Float64Array,trackTol=1e-9):BirthScan{
   const n=xs.length-1;
-  let candidate:BirthCandidate|undefined,minCrossing:number|undefined,compressionPairs=0,singularPairs=0;
+  let candidate:BirthCandidate|undefined,crossing:CrossingEstimate|undefined,compressionPairs=0,singularPairs=0;
   // Два объёма с каждой стороны: не принимать существующий фронт/срез
   // или его непосредственно прилегающий численный след за новый скачок.
   for(let face=2;face<=n-2;face++){
@@ -48,7 +51,7 @@ export function scanShockBirth(m:Material,xs:Float64Array,U:Float64Array,trackTo
     const dp=r[0]-l[0],ds=r[1]-l[1],strength=Math.hypot(dp,ds);
     const scale=Math.max(Math.hypot(l[0],l[1]),Math.hypot(r[0],r[1]),trackTol);
     if(strength<Math.max(trackTol*10,1e-4*scale))continue;
-    const L=characteristicSpeeds(m,l),R=characteristicSpeeds(m,r);
+    const L=planeSpectrum(m,l[0],l[1]).speeds,R=planeSpectrum(m,r[0],r[1]).speeds;
     if(!L||!R){singularPairs++;continue;}
     // Скорость из кинематического скачка; исключаем смесь разных семейств.
     const G=-((r[2]-l[2])*dp+(r[3]-l[3])*ds)/(strength*strength);
@@ -66,7 +69,10 @@ export function scanShockBirth(m:Material,xs:Float64Array,U:Float64Array,trackTo
     }
     if(family<0)continue;
     compressionPairs++;
-    minCrossing=Math.min(minCrossing??Infinity,predictedCrossing);
+    if (!crossing || predictedCrossing < crossing.delay) {
+      const center=(xs[face-1]+xs[face])/2;
+      crossing={delay:predictedCrossing,x:center+L[family]*predictedCrossing,family,face};
+    }
     // Непрерывный градиент отслеживается в диагностике, но не превращается
     // в разрыв. Нужен переход между почти постоянными следами.
     const jump=difference(l,r),neighbor=Math.max(difference(state(U,face-2),l),difference(r,state(U,face+1)),1e-15);
@@ -82,7 +88,7 @@ export function scanShockBirth(m:Material,xs:Float64Array,U:Float64Array,trackTo
     const q={face,x:xs[face],G,family,left:l,right:r,strength,relativeRH,dissipation:D,compression,predictedCrossing,sharpness};
     if(!candidate||q.strength>candidate.strength)candidate=q;
   }
-  return {candidate,minCrossing,compressionPairs,singularPairs};
+  return {candidate,crossing,minCrossing:crossing?.delay,compressionPairs,singularPairs};
 }
 /** Деление консервативных объёмов в существующей грани: ни одно среднее не меняется. */
 export function splitConservedGrid(xs:Float64Array,U:Float64Array,face:number){

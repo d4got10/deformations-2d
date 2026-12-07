@@ -12,7 +12,7 @@ import type { Material } from './material.ts';
 import { energy1d, traction, type Vec3 } from './material1d.ts';
 import { boundaryMotion, type Pulse } from './fv1d.ts';
 import { boundaryProblem, riemannProblem, type Fam, type State } from './fronts.ts';
-import { characteristicSpeeds } from './shockBirth.ts';
+import { jumpDiagnostics, planeSpectrum } from './specialStates.ts';
 import { solveImpact, type ImpactSolution } from './impact.ts';
 
 export type WaveState = [number, number, number, number];
@@ -147,22 +147,29 @@ function validSequence(mat:Material,waves:AnalyticWave[],left:WaveState,right:Wa
     const dir=(w.lo+w.hi)<0?-1:1;
     const family=dir<0?(w.fam==='fast'?0:1):(w.fam==='slow'?2:3);
     if(w.kind==='shock'){
-      if(analyticRH(mat,w)>1e-11 || w.dissipation< -1e-13)return false;
-      const l=characteristicSpeeds(mat,w.left),r=characteristicSpeeds(mat,w.right);
+      const q=jumpDiagnostics(mat,w.left,w.right,w.lo);
+      if(!(q.rhNorm<=1e-11 && q.dissipation>=-q.dissipationTolerance && w.dissipation>=-1e-13))return false;
+      const ls=q.leftSpectrum,rs=q.rightSpectrum;
+      if ((!ls.speeds && ls.status!=='directional-origin') || (!rs.speeds && rs.status!=='directional-origin')) return false;
+      const l=ls.speeds,r=rs.speeds;
       // В регулярной области используем эволюционную проверку Лакса
       // (нестрого: контакт и касание составной волны допустимы).
       const tol=2e-7*Math.max(1,Math.abs(w.lo));
       if(l&&r&&(w.lo>l[family]+tol||w.lo<r[family]-tol||
         (family>0&&w.lo<l[family-1]-tol)||(family<3&&w.lo>r[family+1]+tol)))return false;
-      if((!l&&Math.hypot(w.left[0],w.left[1])>1e-11)||(!r&&Math.hypot(w.right[0],w.right[1])>1e-11))return false;
     }else{
       const n=w.nodes!;
       if(!(w.hi>w.lo) || n.some((p,i)=>!Number.isFinite(p.xi)||!p.w.every(Number.isFinite)||(i>0 && p.xi<=n[i-1].xi))
         || dist(w.left,n[0].w)>1e-10 || dist(w.right,n.at(-1)!.w)>1e-10)return false;
       for(let j=0;j<n.length;j++){
-        const q=characteristicSpeeds(mat,n[j].w);
-        if(!q){if(j>0&&j<n.length-1 || Math.hypot(n[j].w[0],n[j].w[1])>1e-11)return false;}
-        else if(Math.abs(q[family]-n[j].xi)>2e-6*Math.max(1,Math.abs(n[j].xi)))return false;
+        const p=n[j], spectrum=planeSpectrum(mat,p.w[0],p.w[1]);
+        let speeds=spectrum.speeds;
+        if(spectrum.status==='directional-origin' && (j===0 || j===n.length-1)) {
+          // One-sided limit along this wave's own resolved strain direction.
+          const near=n[j===0?1:j-1].w;
+          speeds=planeSpectrum(mat,near[0],near[1]).speeds;
+        }
+        if(!speeds || Math.abs(speeds[family]-p.xi)>2e-6*Math.max(1,Math.abs(p.xi)))return false;
       }
     }
     previous=w;
@@ -184,16 +191,21 @@ function sonic(waves:AnalyticWave[]){
   }
   return waves;
 }
+/** Validate the actual continuous integral curves, their ordering and all physical jumps. */
+export function certifiedRiemannWaves(material:Material,left:WaveState,right:WaveState,t:number,x:number,
+  rp:NonNullable<ReturnType<typeof riemannProblem>>):AnalyticWave[]|null {
+  const l=curveWaves(material,left,[{fam:'fast',curve:rp.LF},{fam:'slow',curve:rp.LS}],-1,t,x);
+  const r=curveWaves(material,right,[{fam:'fast',curve:rp.RF},{fam:'slow',curve:rp.RS}],1,t,x);
+  if(!l || !r)return null;
+  const result=[...l,...r];
+  return validSequence(material,result,left,right)?sonic(result):null;
+}
 function solveMeeting(prob:Problem,left:WaveState,right:WaveState,t:number,x:number):AnalyticWave[]|null{
   if(dist(left,right)<1e-13)return [];
   try{
     const rp=riemannProblem({m:prob.material,continuousFans:true},asState(left),asState(right),prob.fanStep??2.5e-4);
     if(!rp)return null;
-    const l=curveWaves(prob.material,left,[{fam:'fast',curve:rp.LF},{fam:'slow',curve:rp.LS}],-1,t,x);
-    const r=curveWaves(prob.material,right,[{fam:'fast',curve:rp.RF},{fam:'slow',curve:rp.RS}],1,t,x);
-    if(!l || !r)return null;
-    const result=[...l,...r];
-    return validSequence(prob.material,result,left,right)?sonic(result):null;
+    return certifiedRiemannWaves(prob.material,left,right,t,x,rp);
   }catch{return null;}
 }
 function launch(prob:Problem,a:WaveState,d:number,h:number,born:number):AnalyticWave[]|null {

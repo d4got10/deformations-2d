@@ -18,7 +18,7 @@ function modes(A: AcousticMatrix) {
   const m = (a + d) / 2;
   const delta = Math.hypot((a - d) / 2, b);
   const slow = m - delta, fast = m + delta;
-  if (!(slow > 0 && fast > 0 && Number.isFinite(fast))) return null;
+  if (!(slow > 0 && delta > 1e-8*Math.abs(m) && Number.isFinite(fast))) return null;
   const angle = 0.5 * Math.atan2(2 * b, a - d);
   const x = Math.cos(angle), y = Math.sin(angle);
   return [{ r: [x, y] as const, c: Math.sqrt(fast) }, { r: [-y, x] as const, c: Math.sqrt(slow) }];

@@ -4,7 +4,7 @@ import type { FrontsResult } from './fronts.ts';
 import type { SeriesResult } from './fv1d.ts';
 
 export const CASE_REPORT_VERSION = 1;
-export const SOLVER_REVISION = 'semianalytic-adaptive-blocks-10';
+export const SOLVER_REVISION = 'semianalytic-special-states-11';
 
 export interface CaseInput {
   method: 'semianalytic' | 'characteristics' | 'fronts' | 'hybrid' | 'fv';

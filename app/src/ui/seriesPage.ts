@@ -1099,7 +1099,19 @@ function renderStatus() {
       if(births && births.scans){
         add(births.rejected?'warn':'info',`Диагностика рождения разрывов: сканирований ${births.scans}, сжимающихся пар ${births.compressionPairs}, кандидатов ${births.candidates}, выделено ${births.promoted}, отклонено ${births.rejected}. Особых пар ${births.singularPairs}.`+
           (births.minPredictedCrossing===undefined?'':` Мин. локальная оценка сближения характеристик Δt = ${births.minPredictedCrossing.toExponential(2)} (индикатор, не доказательство разрыва).`));
+        const graph=document.createElement('a');
+        graph.href='./studies/shock-birth.svg';
+        graph.textContent='Контрольный опыт с плавной нагрузкой: сходимость точки рождения';
+        box.appendChild(graph);
       }
+      if(births?.crossing){
+        const q=births.crossing;
+        const time=q.observedAt+q.delay;
+        add('info',`Для пары с минимальным временем сближения прогноз по локальным скоростям даёт t = ${fmt(time,6)}, x₁/L = ${fmt(q.x,6)}. Оценка сделана при t = ${fmt(q.observedAt,6)}.`+
+          (time>hy.tEnd?' Пересечение лежит за пределами рассчитанного времени.':''));
+      }
+      for(const e of hy.log.filter(e=>e.conversion==='shock-to-fan'))
+        add('info',`При t = ${fmt(e.t,6)}, x₁/L = ${fmt(e.x,6)} подтверждён переход скачка в непрерывные волны при уточнении волновых кривых.`);
       const captures = hy.log.filter(e => e.shearCapture);
       for (const e of captures) {
         const q = e.shearCapture!;

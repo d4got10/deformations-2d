@@ -42,9 +42,10 @@ import { constantGaps, plateauFaces, type ConstantGap } from './constantGaps.ts'
 import { packProfileMeans,unpackProfileMeans,type PackedProfileMeans } from './profileStorage.ts';
 import { WaveContinuation, type Lifetime, type RecoveryStep, type ContinuedStep } from './waveContinuation.ts';
 import { prepareRecoveredWaves, type RecoveredWavePatch } from './simpleWaveRecovery.ts';
-import { scanShockBirth, splitConservedGrid, characteristicSpeeds, type BirthCandidate } from './shockBirth.ts';
+import { planeSpectrum, jumpDiagnostics } from './specialStates.ts';
+import { type CrossingEstimate, scanShockBirth, splitConservedGrid, characteristicSpeeds, type BirthCandidate } from './shockBirth.ts';
 import { interactionWindow, dynamicWindowSchedule, independentComponents, causalSeeds, profileIntegrals, exteriorNodes, exteriorTrace, exteriorIntegrals, type InteractionWindow, type WindowSlab, type IndependentComponent } from './interactionWindow.ts';
-import { planAnalytic, analyticNodes, analyticWavesAt, analyticPosition, analyticAverage, analyticBalances, analyticBoundaryIntegrals, type AnalyticDiagnostics, type AnalyticPlan, type AnalyticWave } from './semianalytic.ts';
+import { certifiedRiemannWaves, planAnalytic, analyticNodes, analyticWavesAt, analyticPosition, analyticAverage, analyticBalances, analyticBoundaryIntegrals, type AnalyticDiagnostics, type AnalyticPlan, type AnalyticWave } from './semianalytic.ts';
 
 import {buildFanInteraction, fanInteractionNodes, type FanChecks, type FanOptions} from './fanInteraction.ts';
 
@@ -162,7 +163,7 @@ export interface HybridResult {
   windowChecks?: { expansions:number; capturedFronts:number; cellUpdates:number; peakCells:number; minWidth:number;
     maxWidth:number; maxRemapResidual:number; recovery?: ConstantRecovery & {time:number;energyChange:number} };
   birthChecks?: { scans:number; compressionPairs:number; singularPairs:number; candidates:number; promoted:number; rejected:number;
-    minPredictedCrossing?:number; last?:BirthCandidate };
+    minPredictedCrossing?:number; crossing?:CrossingEstimate & {observedAt:number}; last?:BirthCandidate };
   /** Диагностика только принятых шагов характеристического сопровождения фронтов. */
   frontChecks?: { fits: number; sonicFits: number; maxStepHalvings: number; maxRHResidual: number; maxSonicResidual: number; minDissipationMargin: number };
 }
@@ -201,6 +202,7 @@ export interface HybridEvent {
   reason?: string;
   /** Шаг повторного расчёта перед переходом конечного скачка в гладкое решение. */
   verificationFanStep?: number;
+  conversion?: 'shock-to-fan';
   shearCapture?: { head: number; speed: number; dissipation: number; rhResidual: number;
     refinementSpeedError: number; projectedWidth: number; cellWidth: number; transferResidual: number };
 }
@@ -219,6 +221,8 @@ export interface HybridFailure {
   dt?: number;
   /** Соотношения на скачке выполнены, но найденный след физически недопустим. */
   rejected?: { left: State; right: State };
+  traceSpectra?: {left?:ReturnType<typeof planeSpectrum>; right?:ReturnType<typeof planeSpectrum>};
+  rejectedJump?: ReturnType<typeof jumpDiagnostics>;
   /** Состояния, скорости и положения всех сохранённых фронтов. */
   fronts: HFront[];
   /** Полная сетка и средние состояния на момент остановки (без округления). */
@@ -473,6 +477,7 @@ function solveIndependent(prob:HybridProblem,L:number,plan:AnalyticPlan,componen
   const wc=rr.map(r=>r.windowChecks!),fc=rr.map(r=>r.frontChecks!);
   const log=[...rr[0].log.filter(e=>e.t<t0),...rr.flatMap((r,i)=>r.log.filter(e=>e.t>=components[i].seeds[0].t&&e.x>=cuts[i]&&e.x<=cuts[i+1]))].sort((a,b)=>a.t-b.t);
   const bc=rr.map(r=>r.birthChecks!);
+  const shortest=bc.map(b=>b.crossing).filter(b=>b!==undefined).sort((a,b)=>a.delay-b.delay)[0];
   const mc=rr.flatMap(r=>r.movingChecks?[r.movingChecks]:[]);
   const rc=rr.flatMap(r=>r.recoveryChecks?[r.recoveryChecks]:[]);
   const tc:HybridResult['topologyChecks']=mc.length?{splits:0,merges:0,
@@ -523,7 +528,7 @@ function solveIndependent(prob:HybridProblem,L:number,plan:AnalyticPlan,componen
       maxStepHalvings:Math.max(...fc.map(c=>c.maxStepHalvings)),
       maxRHResidual:Math.max(...fc.map(c=>c.maxRHResidual)),maxSonicResidual:Math.max(...fc.map(c=>c.maxSonicResidual)),
       minDissipationMargin:fc.some(c=>c.fits)?Math.min(...fc.filter(c=>c.fits).map(c=>c.minDissipationMargin)):0},
-    birthChecks:{scans:bc.reduce((s,c)=>s+c.scans,0),compressionPairs:bc.reduce((s,c)=>s+c.compressionPairs,0),singularPairs:bc.reduce((s,c)=>s+c.singularPairs,0),
+    birthChecks:{crossing:shortest,minPredictedCrossing:shortest?.delay,scans:bc.reduce((s,c)=>s+c.scans,0),compressionPairs:bc.reduce((s,c)=>s+c.compressionPairs,0),singularPairs:bc.reduce((s,c)=>s+c.singularPairs,0),
       candidates:bc.reduce((s,c)=>s+c.candidates,0),promoted:bc.reduce((s,c)=>s+c.promoted,0),rejected:bc.reduce((s,c)=>s+c.rejected,0)}
   }};
 }
@@ -996,9 +1001,10 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
   let maxFronts = 0;
   let untracked = 0;
   let failure: HybridFailure | undefined;
-  const stopAt = (kind: HybridFailure['kind'], reason: string, x: number, extra: Partial<Pick<HybridFailure, 'left' | 'right' | 'd' | 'h' | 'dt' | 'rejected'>> = {}) => {
+  const stopAt = (kind: HybridFailure['kind'], reason: string, x: number, extra: Partial<Pick<HybridFailure, 'left' | 'right' | 'd' | 'h' | 'dt' | 'rejected' | 'rejectedJump'>> = {}) => {
     if (failure) return;
     failure = { kind, reason, t, x, ...extra,
+      traceSpectra: {left:extra.left && planeSpectrum(mat,...extra.left.F),right:extra.right && planeSpectrum(mat,...extra.right.F)},
       fronts: fronts.map(f => ({ ...f, wm: [...f.wm], wp: [...f.wp] })),
       regions: regions.map(r => ({ passive: r.passive, n: r.n, wl: [...r.wl], wr: [...r.wr], Q: [...r.Q], xs: Array.from(r.xs), U: Array.from(r.U) })) };
     warnings.push(`t = ${t.toFixed(6)}, x = ${x.toFixed(6)}: ${reason}. Расчёт остановлен; фронты сохранены.`);
@@ -1197,15 +1203,30 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
     if (!rp) return false;
     let b = buildFronts(old.x,left,riemannSequence(rp,right));
     let verificationFanStep: number | undefined;
+    let conversion: HybridEvent['conversion'];
     if (!b.nf.length && strengthF(old) >= trackTol) {
       // Переход в гладкую волну меняет топологию расчётной области.
       // Не принимать его на одном грубом приближении интегральной кривой:
       // повторно решаем задачу с не менее чем 64 шагами по амплитуде.
       // Если уточнение не сошлось, сохраняем исходный фронт и останавливаемся.
-      verificationFanStep = Math.min(fanStep, strengthF(old)/64);
+      const coarse=rp;
+      verificationFanStep = Math.min(fanStep/2, strengthF(old)/64);
       rp = riemannProblem(c,left,right,verificationFanStep);
       if (!rp) return false;
       b = buildFronts(old.x,left,riemannSequence(rp,right));
+      if (!b.nf.length) {
+        const waves=certifiedRiemannWaves(mat,fromState(left),fromState(right),t,old.x,rp);
+        const original=certifiedRiemannWaves(mat,fromState(left),fromState(right),t,old.x,coarse);
+        if (!waves?.length || !original || original.length!==waves.length) return false;
+        const stable=waves.every((w,k)=>{
+          const a=original[k];
+          return w.kind==='fan' && a.kind==='fan' && w.fam===a.fam &&
+            Math.max(Math.abs(w.lo-a.lo),Math.abs(w.hi-a.hi))<=2e-6 &&
+            Math.hypot(...w.right.map((v,j)=>v-a.right[j]))<=1e-4*strengthF(old);
+        });
+        if(!stable)return false;
+        conversion='shock-to-fan';
+      }
     }
     const k = b.nf.length;
     // Повтор той же схемы фронта не является изменением структуры.
@@ -1216,7 +1237,7 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
       const {D,tolerance}=dissipation(f.wm,f.wp,f.G);
       if (!(residual<=1e-11 && D>=-tolerance)) return false;
     }
-    log.push({t,x:old.x,type:'restructure',left,right,incoming:[inc(old)],waves:b.waves,reason,verificationFanStep});
+    log.push({t,x:old.x,type:'restructure',left,right,incoming:[inc(old)],waves:b.waves,reason,verificationFanStep,conversion});
     events++;
     if(!k) { mergeAt(i); return true; }
     closeSeg(old);
@@ -1229,7 +1250,7 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
   };
   let frontReason = '';
   let fitFailure = { extinct: false, lostBranch: false };
-  let rejectedTraces: { left: State; right: State } | undefined;
+  let rejectedTraces: { left: State; right: State; G:number } | undefined;
   const solveFront = (f: HFront, wL: V4, wR: V4): boolean => {
     frontReason = f.sonic ? 'Ньютон не сошёлся на условиях Ранкина–Гюгонио и касания веера' : 'Ньютон не сошёлся на условиях Ранкина–Гюгонио';
     fitFailure = { extinct: false, lostBranch: false };
@@ -1320,11 +1341,20 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
       return false;
     }
     if (characteristic && f.kind === 'shock') {
+      const sides=[planeSpectrum(mat,wm[0],wm[1]),planeSpectrum(mat,wp[0],wp[1])];
+      if (sides.some(q=>!q.speeds && q.status!=='directional-origin')) {
+        frontReason='На следе скачка отсутствуют четыре раздельные действительные скорости';
+        return false;
+      }
+      if (f.sonic && sides[f.sonic<0?0:1].status==='directional-origin') {
+        frontReason='Для звукового касания в нуле требуется односторонний след веера';
+        return false;
+      }
       const { D, tolerance } = dissipation(wm, wp, G);
       if (D < -tolerance) {
         // Сохраняем только согласованные следы с ненулевым скачком и
         // продолжением скорости прежнего семейства, но отрицательной D.
-        rejectedTraces = {left:toState(wm),right:toState(wp)};
+        rejectedTraces = {left:toState(wm),right:toState(wp),G};
         frontReason = `Нарушено условие диссипации (2.45): D = ${D.toExponential(6)}`;
         return false;
       }
@@ -1812,7 +1842,10 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
       if(r.passive||r.n<4)continue;
       const scan=scanShockBirth(mat,r.xs,r.U,trackTol);
       birthChecks.scans++;birthChecks.compressionPairs+=scan.compressionPairs;birthChecks.singularPairs+=scan.singularPairs;
-      if(scan.minCrossing!==undefined)birthChecks.minPredictedCrossing=Math.min(birthChecks.minPredictedCrossing??Infinity,scan.minCrossing);
+      if(scan.crossing && scan.crossing.delay<(birthChecks.minPredictedCrossing??Infinity)) {
+        birthChecks.minPredictedCrossing=scan.crossing.delay;
+        birthChecks.crossing={...scan.crossing,observedAt:t};
+      }
       const q=scan.candidate;
       if(!q)continue;
       birthChecks.candidates++;birthChecks.last=q;
@@ -2099,7 +2132,8 @@ function run(prob: HybridProblem,L:number,tEnd:number,onProgress?: (fraction:num
           continue;
         }
         log.push({ t, x: ff.x, type: 'failed', ...failedInput, incoming: [inc(ff)] });
-        stopAt('front', frontReason, ff.x, { ...failedInput, dt, rejected: rejectedTraces });
+        stopAt('front', frontReason, ff.x, { ...failedInput, dt, rejected: rejectedTraces,
+          rejectedJump: rejectedTraces && jumpDiagnostics(mat,fromState(rejectedTraces.left),fromState(rejectedTraces.right),rejectedTraces.G) });
         break;
       }
       if (characteristic) restoreFronts();

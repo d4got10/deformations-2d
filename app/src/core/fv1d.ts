@@ -100,7 +100,10 @@ export function tractionInto(m: Material, p: number, g: number, s: number, out: 
 
 const minmod = (a: number, b: number) => (a * b <= 0 ? 0 : Math.abs(a) < Math.abs(b) ? a : b);
 
-export function simulate(prob: SeriesProblem, onProgress?: (fraction: number) => void): SeriesResult {
+/** A continuous boundary history, when supplied, is sampled at both SSP-RK2 stages.
+ * Piecewise constant pulses retain their one-sided value up to each switch. */
+export function simulate(prob: SeriesProblem, onProgress?: (fraction: number) => void,
+  continuousMotion?: (t:number)=>[number,number]): SeriesResult {
   const { material: m, F0, N, tEnd } = prob;
   const cfl = prob.cfl ?? 0.4;
   const G = 2; // фиктивные ячейки с каждой стороны
@@ -200,7 +203,7 @@ export function simulate(prob: SeriesProblem, onProgress?: (fraction: number) =>
   snap();
   nextFrame = 1;
   while (t < tEnd - 1e-12) {
-    const [v0, h0] = boundaryMotion(prob.pulses, t + 1e-12);
+    const [v0, h0] = continuousMotion?.(t) ?? boundaryMotion(prob.pulses, t + 1e-12);
     for (let i = Math.min(N - 1, last + 8); i > last; i--) {
       const j = G + i;
       if (Math.abs(U[0][j] - F0[0]) > 1e-30 || Math.abs(U[1][j] - F0[1]) > 1e-30 || Math.abs(U[2][j] - F0[2]) > 1e-30 || Math.abs(U[3][j]) > 1e-30 || Math.abs(U[4][j]) > 1e-30 || Math.abs(U[5][j]) > 1e-30) {
@@ -217,12 +220,13 @@ export function simulate(prob: SeriesProblem, onProgress?: (fraction: number) =>
     // SSP-RK2 (граничная скорость постоянна на шаге)
     const power1 = -v0 * boundaryT1 - h0 * boundaryT3;
     for (let k = 0; k < 6; k++) for (let i = G; i < G + Ne; i++) U1[k][i] = U[k][i] + dt * R[k][i];
-    rhs(U1, v0, h0);
-    const power2 = -v0 * boundaryT1 - h0 * boundaryT3;
+    const [v1,h1]=continuousMotion ? continuousMotion(t+dt) : [v0,h0];
+    rhs(U1, v1, h1);
+    const power2 = -v1 * boundaryT1 - h1 * boundaryT3;
     for (let k = 0; k < 6; k++) for (let i = G; i < G + Ne; i++) U[k][i] = 0.5 * (U[k][i] + U1[k][i] + dt * R[k][i]);
     work += dt * 0.5 * (power1 + power2); // −σ11·v1 − σ31·v3
-    ub3 += dt * h0;
-    ub += dt * v0;
+    ub3 += dt * ((h0+h1)/2);
+    ub += dt * ((v0+v1)/2);
     t += dt;
     steps++;
     if (t >= tFrame - 1e-12 && nextFrame < nF) {
