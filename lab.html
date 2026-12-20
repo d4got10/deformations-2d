@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080e19">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Волновая лаборатория · Косое нагружение</title>
+  <script type="module" crossorigin src="./assets/lab-BFoIHiIK.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/lab-B0QdPR35.css">
+</head>
+<body>
+  <header>
+    <div class="frame header">
+      <a class="brand" href="./" title="К основному расчёту">
+        <svg width="44" height="38" viewBox="0 0 48 40" fill="none" aria-hidden="true">
+          <defs><linearGradient id="spectrum" gradientUnits="userSpaceOnUse" x1="4" y1="6" x2="45" y2="35">
+            <stop stop-color="#38f1c2"/><stop offset=".52" stop-color="#45c7ff"/><stop offset="1" stop-color="#ae8fff"/>
+          </linearGradient></defs>
+          <g stroke="url(#spectrum)" stroke-width="2.25" stroke-linecap="round">
+            <path d="M2 21C11 21 10 4 18 4S27 34 34 34S40 19 46 19"/>
+            <path d="M2 26C11 26 11 10 19 10S27 29 34 29S40 14 46 14"/>
+            <path d="M2 31C11 31 12 16 20 16S27 24 34 24S40 9 46 9"/>
+          </g>
+        </svg>
+        <h1>Волновая лаборатория</h1>
+      </a>
+      <div class="segmented mode">
+        <button id="explore" aria-pressed="true"><i data-lucide="sliders-horizontal"></i>Исследование</button>
+        <button id="present" aria-pressed="false"><i data-lucide="presentation"></i>Презентация</button>
+      </div>
+      <div class="row tools">
+        <button class="outline" id="file" aria-label="Экспорт и параметры" aria-expanded="false">
+          <i data-lucide="download"></i><span>Экспорт</span><i data-lucide="chevron-down"></i>
+        </button>
+        <button id="fullscreen" class="icon" title="Полный экран (F)" aria-label="Полный экран"><i data-lucide="maximize"></i></button>
+        <div id="files" class="menu" hidden>
+          <button data-save="svg"><i data-lucide="chart-no-axes-combined"></i>График в SVG</button>
+          <button data-save="png"><i data-lucide="image"></i>График в PNG</button>
+          <button data-save="csv"><i data-lucide="table"></i>Данные в CSV</button>
+          <hr>
+          <button data-save="json"><i data-lucide="save"></i>Сохранить опыт в JSON</button>
+          <button data-save="open"><i data-lucide="folder-open"></i>Открыть опыт</button>
+          <input type="file" accept="application/json,.json" id="load" hidden>
+        </div>
+      </div>
+    </div>
+  </header>
+  <nav class="frame" aria-label="Разделы лаборатории">
+    <div class="sections">
+      <button data-view="scene"><i data-lucide="box"></i>Полупространство</button>
+      <button data-view="criterion"><i data-lucide="circle-dot"></i>Критерий</button>
+      <button data-view="profiles"><i data-lucide="chart-spline"></i>Профили</button>
+      <button data-view="compare"><i data-lucide="columns-2"></i>Сравнение</button>
+      <button data-view="asym"><i data-lucide="trending-up"></i>Асимптотики</button>
+      <button data-view="verify"><i data-lucide="shield-check"></i>Верификация</button>
+    </div>
+    <button id="info" aria-label="О модели"><i data-lucide="circle-help"></i><span>О модели</span></button>
+  </nav>
+  <main class="frame">
+    <div id="story" class="panel" hidden>
+      <span id="page"></span>
+      <div><strong id="slide-title"></strong><p id="slide-body"></p></div>
+      <div class="row">
+        <button class="icon" id="prev" title="Предыдущий шаг" aria-label="Предыдущий шаг"><i data-lucide="chevron-left"></i></button>
+        <button class="icon" id="auto" title="Пауза рассказа" aria-label="Пауза рассказа"><i data-lucide="pause"></i></button>
+        <button class="icon" id="next" title="Следующий шаг" aria-label="Следующий шаг"><i data-lucide="chevron-right"></i></button>
+        <button class="icon" id="leave" title="Закрыть рассказ" aria-label="Закрыть рассказ"><i data-lucide="x"></i></button>
+      </div>
+      <div id="progress"></div>
+    </div>
+    <div id="layout">
+      <section class="panel" id="workspace" aria-label="Основная визуализация">
+        <div id="content"></div>
+        <div id="playback" class="row">
+          <button id="play" class="icon play" title="Пуск (пробел)" aria-label="Пуск"><i data-lucide="play"></i></button>
+          <button id="rewind" class="icon" title="В начало" aria-label="В начало"><i data-lucide="rotate-ccw"></i></button>
+          <output id="clock">t = 0,400</output>
+          <input type="range" id="time" min="0" max="0.4" step="0.0001" value="0.4" aria-label="Время">
+          <select id="speed" aria-label="Скорость анимации"><option value="0.25">0,25×</option><option value="0.5">0,5×</option><option selected value="1">1×</option><option value="2">2×</option></select>
+          <button id="loop" class="icon" aria-pressed="true" title="Повтор" aria-label="Повтор"><i data-lucide="repeat"></i></button>
+        </div>
+      </section>
+      <aside id="controls" class="panel">
+        <div class="row between">
+          <h2>Параметры</h2>
+          <button id="reset" class="text" title="Восстановить исходную постановку"><i data-lucide="rotate-ccw"></i>Сбросить</button>
+        </div>
+        <div class="parameter">
+          <div class="row between">
+            <label for="k">Нагрузка <em>k</em></label>
+            <div class="number">
+              <button data-delta="-1" aria-label="Уменьшить k"><i data-lucide="minus"></i></button>
+              <input id="k" type="text" inputmode="decimal" autocomplete="off" aria-label="Коэффициент касательного нагружения">
+              <button data-delta="1" aria-label="Увеличить k"><i data-lucide="plus"></i></button>
+            </div>
+          </div>
+          <div id="track">
+            <div id="regimes"></div>
+            <input id="ks" type="range" aria-label="Касательное нагружение k" step="any">
+          </div>
+          <div class="row between limits"><span id="min"></span>
+            <button id="range" title="Выбрать ширину диапазона"><i data-lucide="zoom-in"></i><span id="range-label">Масштаб</span></button>
+            <span id="max"></span>
+          </div>
+          <div id="ranges" class="menu" hidden>
+            <small>Диапазон вокруг текущего k</small>
+            <button data-span="0">Весь диапазон</button>
+            <button data-span="0.1">± 0,1</button>
+            <button data-span="0.001">± 0,001</button>
+            <button data-span="0.00001">± 0,00001</button>
+            <button data-span="0.0000001">± 0,0000001</button>
+          </div>
+          <small id="first-roots" hidden>Пороги при s₀ = 0,001</small>
+          <div class="roots">
+            <button id="km" title="Точно на левый порог"><em>k₋</em><span></span></button>
+            <button id="kp" title="Точно на правый порог"><em>k₊</em><span></span></button>
+          </div>
+          <div id="other-roots" hidden>
+            <small>Пороги при s₀ = 0,002</small>
+            <div class="roots">
+              <button id="km2" title="Левый порог при s₀ = 0,002"><em>k₋</em><span></span></button>
+              <button id="kp2" title="Правый порог при s₀ = 0,002"><em>k₊</em><span></span></button>
+            </div>
+          </div>
+        </div>
+        <div class="parameter" id="shear">
+          <div class="row between">
+            <label for="s0">Начальный сдвиг <em>s₀</em></label>
+            <input type="text" inputmode="decimal" id="s0" value="0,001" autocomplete="off">
+          </div>
+          <input type="range" min=".00025" max=".0035" step=".00005" id="ss" aria-label="Начальный сдвиг s₀">
+          <div class="row between limits"><span>0,00025</span><span>0,0035</span></div>
+        </div>
+        <div class="row between" id="material">
+          <span>Модуль <em>β</em>, ГПа</span>
+          <div class="segmented" aria-label="Знак модуля">
+            <button data-beta="-0.3" aria-pressed="true">−0,3</button><button data-beta="0.3">+0,3</button>
+          </div>
+        </div>
+        <button id="demo"><i data-lucide="play"></i>Показать переходы</button>
+        <div id="answer" aria-live="polite"></div>
+      </aside>
+      <section id="lower" aria-label="Результаты"></section>
+    </div>
+    <div id="notice" role="status" hidden></div>
+  </main>
+  <dialog id="dialog"><div id="modal"></div></dialog>
+</body>
+</html>
