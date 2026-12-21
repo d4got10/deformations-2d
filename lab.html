@@ -6,8 +6,23 @@
   <meta name="theme-color" content="#080e19">
   <meta name="robots" content="noindex,nofollow">
   <title>Волновая лаборатория · Косое нагружение</title>
-  <script type="module" crossorigin src="./assets/lab-DssCFUMB.js"></script>
+  <script type="module" crossorigin src="./assets/boundary-v1.js"></script>
   <link rel="stylesheet" crossorigin href="./assets/lab-B0QdPR35.css">
+  <style>
+    #dialog:has(#direct-form){width:960px;max-width:96vw;max-height:94dvh}
+    #direct-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:18px}
+    #direct-form label{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0;font-size:14px}
+    #direct-form input[type=text],#direct-form select{width:53%;min-width:0;margin:0;padding:8px;color:inherit;background:#0a1322;border:1px solid #405069;border-radius:7px;font:14px monospace}
+    #direct-form input:focus{outline:2px solid var(--accent)}
+    #direct-form canvas{display:block;width:100%;height:clamp(210px,32vh,340px);background:#080e19;border-radius:12px}
+    #direct-form small{display:block;line-height:1.55;color:var(--muted)}
+    #direct-form button{padding:9px 12px}
+    #direct-form .wide{min-width:0;margin:8px 0}
+    #direct-form output{display:block;font-size:14px;line-height:1.6;margin-top:8px}
+    #direct-form .presets{display:flex;gap:8px;flex-wrap:wrap}
+    #direct-form svg{display:block;width:100%}
+    #direct-form input[type=range]{width:70%}
+  </style>
 </head>
 <body>
   <header>
@@ -86,6 +101,7 @@
           <h2>Параметры</h2>
           <button id="reset" class="text" title="Восстановить исходную постановку"><i data-lucide="rotate-ccw"></i>Сбросить</button>
         </div>
+        <button id="direct" class="outline" style="grid-column:1/-1;padding:9px;color:var(--accent)">Задать d, f, h независимо</button>
         <div class="parameter">
           <div class="row between">
             <label for="k">Нагрузка <em>k</em></label>
